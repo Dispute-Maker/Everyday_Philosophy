@@ -1,0 +1,97 @@
+<%
+  const topicList = Array.isArray(topics) ? topics : [];
+  const storyTotal = typeof totalStories === "number" ? totalStories : 0;
+%>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <%- include('./partials/head') %>
+  <title>Explore Topics — Blogify</title>
+</head>
+
+<body class="editorial-page">
+  <%- include('./partials/nav') %>
+
+  <main class="editorial-main">
+    <section class="search-hero" aria-labelledby="topics-page-heading">
+      <div class="page-container">
+        <div class="search-hero__inner">
+          <p class="profile-banner__kicker">Open Discovery</p>
+          <h1 class="profile-banner__title" id="topics-page-heading">Explore Topics</h1>
+          <p class="search-hero__lead">
+            Blogify is open to every subject. Topics and tags grow organically from what authors publish, making it easy to follow threads of interest across the archive.
+          </p>
+
+          <div class="home-hero__actions">
+            <a class="btn-editorial btn-editorial-primary" href="<%= locals.user ? '/blog/add-new' : '/user/signin' %>">Write a Story</a>
+            <a class="btn-editorial btn-editorial-secondary" href="/search">Search Stories</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="home-section" aria-labelledby="topics-directory-heading">
+      <div class="page-container">
+        <div class="home-section__header">
+          <div class="editorial-section-heading">
+            <p class="editorial-section-kicker">Subject Index</p>
+            <h2 class="home-section__title" id="topics-directory-heading">Published Topics &amp; Tags</h2>
+          </div>
+          <p class="home-section__meta">
+            <%= topicList.length %> <%= topicList.length === 1 ? "topic" : "topics" %>
+            <% if (storyTotal > 0) { %>
+              &middot; <%= storyTotal %> <%= storyTotal === 1 ? "published story" : "published stories" %>
+            <% } %>
+          </p>
+        </div>
+
+        <% if (topicList.length > 0) { %>
+          <div class="topic-index-grid topic-index-grid--directory">
+            <% topicList.forEach((topic, idx) => { %>
+              <a class="topic-index-row" href="/topic/<%= encodeURIComponent(topic.slug) %>">
+                <span class="topic-index-row__left">
+                  <span class="topic-index-row__num" aria-hidden="true"><%= String(idx + 1).padStart(2, "0") %></span>
+                  <span class="topic-index-row__name"><%= topic.label %></span>
+                </span>
+                <span class="topic-index-row__right">
+                  <span><%= topic.count %> <%= topic.count === 1 ? "story" : "stories" %></span>
+                  <span class="topic-index-row__arrow" aria-hidden="true">&rarr;</span>
+                </span>
+              </a>
+            <% }) %>
+          </div>
+        <% } else { %>
+          <div class="empty-state">
+            <div class="empty-state__icon" aria-hidden="true">
+              <svg
+                width="22"
+                height="22"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82Z"></path>
+                <line x1="7" y1="7" x2="7.01" y2="7"></line>
+              </svg>
+            </div>
+            <h3 class="empty-state__title">No topics added yet</h3>
+            <p class="empty-state__description">
+              Topics appear here automatically as writers publish stories with optional topics or tags. Anyone can write about any subject on Blogify.
+            </p>
+            <div class="empty-state__actions">
+              <a class="btn-editorial btn-editorial-primary" href="<%= locals.user ? '/blog/add-new' : '/user/signin' %>">Write a Story</a>
+              <a class="btn-editorial btn-editorial-secondary" href="/">Browse All Stories</a>
+            </div>
+          </div>
+        <% } %>
+      </div>
+    </section>
+  </main>
+
+  <%- include('./partials/footer') %>
+  <%- include('./partials/script') %>
+</body>
+</html>

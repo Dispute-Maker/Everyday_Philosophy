@@ -1,0 +1,731 @@
+<%
+  const blogList = Array.isArray(blogs) ? blogs : [];
+  const popularList = Array.isArray(popularBlogs) ? popularBlogs : [];
+  const topicList = Array.isArray(topicDirectory) ? topicDirectory : [];
+  const authorList = Array.isArray(featuredAuthors) ? featuredAuthors : [];
+  const activeSort = typeof sort === "string" && sort === "popular" ? "popular" : "latest";
+  const showAll = Boolean(typeof showAllLatest !== "undefined" && showAllLatest);
+
+  // Tier 1: Cover Story
+  const coverStory = blogList.length > 0 ? blogList[0] : null;
+  // Remaining dispatches in the Reading Room
+  const remainingStories = blogList.length > 1 ? blogList.slice(1) : [];
+
+  // Deliberate asymmetric magazine composition with zero orphaned rows:
+  // If >= 4 remaining stories (e.g., 7 seeded remaining), promote 1 as a reversed Secondary Feature Spread
+  // and display the next 6 in a perfectly balanced 3x2 grid (or all when view=all).
+  const hasSecondaryFeature = remainingStories.length >= 4 || remainingStories.length === 1;
+  const secondaryFeature = hasSecondaryFeature ? remainingStories[0] : null;
+  const allGridStories = hasSecondaryFeature ? remainingStories.slice(1) : remainingStories;
+  const INITIAL_GRID_LIMIT = 6;
+  const visibleGridStories = showAll
+    ? allGridStories
+    : allGridStories.slice(0, INITIAL_GRID_LIMIT);
+  const hasMoreArchive = !showAll && allGridStories.length > INITIAL_GRID_LIMIT;
+  const gridLayoutMode =
+    visibleGridStories.length === 2 || visibleGridStories.length === 4
+      ? "two-up"
+      : "three-up";
+
+  // Honest engagement & contributor gates:
+  // Never render an empty or 1-item Popular section on the homepage.
+  const showHomepagePopular = popularList.length >= 2;
+  const homepagePopularItems = popularList.slice(0, popularList.length >= 4 ? 4 : 2);
+  // Only render a separate Writers directory when multiple genuine authors have published.
+  const showWritersDirectory = authorList.length >= 2;
+
+  function cleanProseText(body) {
+    if (typeof body !== "string") return "";
+    return body
+      .replace(/\r\n/g, "\n")
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line && !/^#{1,4}\s+/.test(line) && !/^(\*\s*\*\s*\*|---)$/.test(line))
+      .map((line) => line.replace(/^>\s*/, ""))
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function createExcerpt(item, maxLength) {
+    if (item && typeof item.excerpt === "string" && item.excerpt.trim()) {
+      const explicit = item.excerpt.trim();
+      if (explicit.length <= maxLength) return explicit;
+      const clipped = explicit.slice(0, maxLength);
+      const lastSpace = clipped.lastIndexOf(" ");
+      return (lastSpace > maxLength * 0.6 ? clipped.slice(0, lastSpace) : clipped).trim() + "…";
+    }
+    const normalized = cleanProseText(item && item.body);
+    if (!normalized) return "";
+    if (normalized.length <= maxLength) return normalized;
+    const clipped = normalized.slice(0, maxLength);
+    const lastSpace = clipped.lastIndexOf(" ");
+    return (lastSpace > maxLength * 0.6 ? clipped.slice(0, lastSpace) : clipped).trim() + "…";
+  }
+
+  function formatDate(dateValue) {
+    if (!dateValue) return null;
+    const parsed = new Date(dateValue);
+    if (Number.isNaN(parsed.getTime())) return null;
+    return parsed.toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+  }
+
+  function estimateReadingTime(body) {
+    if (typeof body !== "string") return null;
+    const words = body.trim().split(/\s+/).filter(Boolean).length;
+    if (words === 0) return null;
+    return Math.max(1, Math.ceil(words / 200)) + " min read";
+  }
+
+  function getAuthorName(blog) {
+    if (blog && blog.createdBy && blog.createdBy.fullName) {
+      return blog.createdBy.fullName;
+    }
+    return "Blogify Writer";
+  }
+
+  function getAuthorAvatar(blog) {
+    if (blog && blog.createdBy && blog.createdBy.profileImageURL) {
+      return blog.createdBy.profileImageURL;
+    }
+    return "/images/default.png";
+  }
+
+  function getAuthorId(blog) {
+    if (blog && blog.createdBy && blog.createdBy._id) {
+      return String(blog.createdBy._id);
+    }
+    return null;
+  }
+
+  function isEditorialStory(blog) {
+    return Boolean(
+      (blog && blog.isEditorial) ||
+      (blog && blog.createdBy && blog.createdBy.isEditorialAccount)
+    );
+  }
+
+  function hasCoverImage(blog) {
+    return Boolean(
+      blog &&
+      typeof blog.coverImageURL === "string" &&
+      blog.coverImageURL.trim().length > 0
+    );
+  }
+
+  function getMonogram(title) {
+    if (typeof title === "string") {
+      const match = title.trim().match(/[A-Za-z0-9]/);
+      if (match) return match[0].toUpperCase();
+    }
+    return "B";
+  }
+
+  const writeHref = locals.user ? "/blog/add-new" : "/user/signin";
+%>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <%- include('./partials/head') %>
+  <title>Blogify — The Art of Independent Reading</title>
+</head>
+
+<body class="home-page">
+  <%- include('./partials/nav') %>
+
+  <main class="home-main">
+    <div class="publication-masthead">
+      <div class="page-container">
+        <div class="publication-masthead__bar">
+          <p class="publication-masthead__motto">
+            The Art of Independent Reading
+          </p>
+          <div class="publication-masthead__meta">
+            <span class="publication-masthead__olive">Open Digital Magazine</span>
+            <% if (blogList.length > 0) { %>
+              <span aria-hidden="true">&middot;</span>
+              <span><%= blogList.length %> <%= blogList.length === 1 ? "Published Story" : "Published Stories" %></span>
+            <% } %>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <% if (activeSort === "popular") { %>
+      <section class="home-section" id="popular-stories" aria-labelledby="popular-view-heading">
+        <div class="page-container">
+          <div class="home-section__header">
+            <div class="editorial-section-heading">
+              <p class="editorial-section-kicker">Reader Favorites</p>
+              <h1 class="home-section__title" id="popular-view-heading">Popular Stories</h1>
+            </div>
+
+            <nav class="reading-room-controls" aria-label="Browse edition">
+              <div class="folio-tabs">
+                <a class="folio-tabs__link" href="/">Latest</a>
+                <a class="folio-tabs__link is-active" href="/?sort=popular" aria-current="page">Popular</a>
+              </div>
+              <a class="read-more-link" href="/search">
+                Search archive
+                <span class="read-more-link__arrow" aria-hidden="true">&rarr;</span>
+              </a>
+            </nav>
+          </div>
+
+          <% if (popularList.length > 0) { %>
+            <div class="popular-editorial-grid">
+              <% popularList.forEach((blog, index) => { %>
+                <%
+                  const postDate = formatDate(blog.createdAt);
+                  const postReadTime = estimateReadingTime(blog.body);
+                  const postExcerpt = createExcerpt(blog, 130);
+                  const postHasCover = hasCoverImage(blog);
+                  const postAuthorId = getAuthorId(blog);
+                  const postAlt = blog.coverImageAlt || blog.title;
+                  const rankLabel = String(index + 1).padStart(2, "0");
+                %>
+                <article class="popular-editorial-item" data-story-card="<%= blog._id %>">
+                  <a
+                    class="popular-editorial-item__media-link"
+                    href="/blog/<%= blog._id %>"
+                    aria-label="Read <%= blog.title %>"
+                  >
+                    <div class="story-media-frame popular-editorial-item__frame <%= postHasCover ? '' : 'is-fallback' %>">
+                      <% if (postHasCover) { %>
+                        <img
+                          class="story-media-frame__img"
+                          src="<%= blog.coverImageURL %>"
+                          alt="<%= postAlt %>"
+                          data-cover-image
+                          loading="lazy"
+                          referrerpolicy="no-referrer"
+                        >
+                      <% } %>
+                      <div class="story-media-frame__fallback" aria-hidden="true">
+                        <span class="story-media-frame__monogram"><%= getMonogram(blog.title) %></span>
+                      </div>
+                    </div>
+                  </a>
+
+                  <div class="popular-editorial-item__body">
+                    <div class="story-meta">
+                      <span class="popular-editorial-item__index"><%= rankLabel %></span>
+                      <span class="story-meta__sep" aria-hidden="true">&middot;</span>
+                      <% if (blog.topic && blog.topicSlug) { %>
+                        <a class="story-topic-link" href="/topic/<%= encodeURIComponent(blog.topicSlug) %>"><%= blog.topic %></a>
+                        <% if (postReadTime) { %>
+                          <span class="story-meta__sep" aria-hidden="true">&middot;</span>
+                        <% } %>
+                      <% } %>
+                      <% if (postReadTime) { %>
+                        <span><%= postReadTime %></span>
+                      <% } %>
+                    </div>
+
+                    <h2 class="popular-editorial-item__title">
+                      <a href="/blog/<%= blog._id %>"><%= blog.title %></a>
+                    </h2>
+
+                    <% if (postExcerpt) { %>
+                      <p class="popular-editorial-item__excerpt"><%= postExcerpt %></p>
+                    <% } %>
+
+                    <div class="popular-editorial-item__footer">
+                      <div class="author-byline">
+                        <% if (postAuthorId) { %>
+                          <a class="author-byline__name author-byline__link" href="/user/profile/<%= postAuthorId %>"><%= getAuthorName(blog) %></a>
+                        <% } else { %>
+                          <span class="author-byline__name"><%= getAuthorName(blog) %></span>
+                        <% } %>
+                        <% if (postDate) { %>
+                          <span class="story-meta__sep" aria-hidden="true">&middot;</span>
+                          <time class="editorial-attribution" datetime="<%= new Date(blog.createdAt).toISOString() %>"><%= postDate %></time>
+                        <% } %>
+                      </div>
+
+                      <%- include('./partials/storyActions', { story: blog, user: locals.user, variant: 'card' }) %>
+                    </div>
+                  </div>
+                </article>
+              <% }) %>
+            </div>
+          <% } else { %>
+            <div class="empty-state">
+              <h2 class="empty-state__title">No reader favorites yet</h2>
+              <p class="empty-state__description">
+                Popular stories are ranked strictly by genuine reader likes. Read the current issue and like the pieces that stay with you.
+              </p>
+              <div class="empty-state__actions">
+                <a class="btn-editorial btn-editorial-primary" href="/">Return to Current Issue</a>
+                <a class="btn-editorial btn-editorial-secondary" href="/topics">Explore Topics</a>
+              </div>
+            </div>
+          <% } %>
+        </div>
+      </section>
+    <% } else if (coverStory) { %>
+      <%
+        const coverDate = formatDate(coverStory.createdAt);
+        const coverReadTime = estimateReadingTime(coverStory.body);
+        const coverExcerpt = createExcerpt(coverStory, 220);
+        const coverHasImg = hasCoverImage(coverStory);
+        const coverAuthorId = getAuthorId(coverStory);
+        const coverAlt = coverStory.coverImageAlt || coverStory.title;
+      %>
+      <section class="cover-story-section" id="cover-story" aria-labelledby="cover-story-heading">
+        <div class="page-container">
+          <article class="cover-story" data-story-card="<%= coverStory._id %>">
+            <a
+              class="cover-story__media-link"
+              href="/blog/<%= coverStory._id %>"
+              aria-label="Read <%= coverStory.title %>"
+            >
+              <div class="story-media-frame cover-story__frame <%= coverHasImg ? '' : 'is-fallback' %>">
+                <% if (coverHasImg) { %>
+                  <img
+                    class="story-media-frame__img"
+                    src="<%= coverStory.coverImageURL %>"
+                    alt="<%= coverAlt %>"
+                    data-cover-image
+                    loading="eager"
+                    referrerpolicy="no-referrer"
+                  >
+                <% } %>
+                <div class="story-media-frame__fallback" aria-hidden="true">
+                  <span class="story-media-frame__monogram"><%= getMonogram(coverStory.title) %></span>
+                  <span class="story-media-frame__caption">Blogify Edition</span>
+                </div>
+              </div>
+            </a>
+
+            <div class="cover-story__content">
+              <div class="story-meta">
+                <% if (coverStory.topic && coverStory.topicSlug) { %>
+                  <a class="story-topic-link" href="/topic/<%= encodeURIComponent(coverStory.topicSlug) %>"><%= coverStory.topic %></a>
+                  <% if (coverDate || coverReadTime) { %>
+                    <span class="story-meta__sep" aria-hidden="true">&middot;</span>
+                  <% } %>
+                <% } %>
+                <% if (coverDate) { %>
+                  <time datetime="<%= new Date(coverStory.createdAt).toISOString() %>"><%= coverDate %></time>
+                <% } %>
+                <% if (coverDate && coverReadTime) { %>
+                  <span class="story-meta__sep" aria-hidden="true">&middot;</span>
+                <% } %>
+                <% if (coverReadTime) { %>
+                  <span><%= coverReadTime %></span>
+                <% } %>
+              </div>
+
+              <h1 class="cover-story__title" id="cover-story-heading">
+                <a href="/blog/<%= coverStory._id %>"><%= coverStory.title %></a>
+              </h1>
+
+              <% if (coverExcerpt) { %>
+                <p class="cover-story__excerpt"><%= coverExcerpt %></p>
+              <% } %>
+
+              <div class="cover-story__byline">
+                <div class="author-byline">
+                  <img
+                    class="author-byline__avatar"
+                    src="<%= getAuthorAvatar(coverStory) %>"
+                    alt="<%= getAuthorName(coverStory) %>"
+                    width="30"
+                    height="30"
+                    data-avatar-image
+                    referrerpolicy="no-referrer"
+                  >
+                  <% if (coverAuthorId) { %>
+                    <a class="author-byline__name author-byline__link" href="/user/profile/<%= coverAuthorId %>"><%= getAuthorName(coverStory) %></a>
+                  <% } else { %>
+                    <span class="author-byline__name"><%= getAuthorName(coverStory) %></span>
+                  <% } %>
+                  <% if (isEditorialStory(coverStory)) { %>
+                    <span class="story-meta__sep" aria-hidden="true">&middot;</span>
+                    <span class="editorial-attribution">Editorial Desk</span>
+                  <% } %>
+                </div>
+
+                <%- include('./partials/storyActions', { story: coverStory, user: locals.user, variant: 'card' }) %>
+              </div>
+
+              <a class="btn-editorial btn-editorial-primary cover-story__cta" href="/blog/<%= coverStory._id %>">
+                Read Story
+                <span class="cover-story__cta-arrow" aria-hidden="true">&rarr;</span>
+              </a>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <% if (remainingStories.length > 0) { %>
+        <section class="home-section" id="reading-room" aria-labelledby="reading-room-heading">
+          <div class="page-container">
+            <div class="home-section__header">
+              <div class="editorial-section-heading">
+                <p class="editorial-section-kicker">The Reading Room</p>
+                <h2 class="home-section__title" id="reading-room-heading">Latest Dispatches</h2>
+              </div>
+
+              <nav class="reading-room-controls" aria-label="Browse stories">
+                <div class="folio-tabs">
+                  <a class="folio-tabs__link is-active" href="/" aria-current="page">Latest</a>
+                  <a class="folio-tabs__link" href="/?sort=popular">Popular</a>
+                </div>
+                <a class="read-more-link" href="/search">
+                  Archive search
+                  <span class="read-more-link__arrow" aria-hidden="true">&rarr;</span>
+                </a>
+              </nav>
+            </div>
+
+            <% if (secondaryFeature) { %>
+              <%
+                const secDate = formatDate(secondaryFeature.createdAt);
+                const secReadTime = estimateReadingTime(secondaryFeature.body);
+                const secExcerpt = createExcerpt(secondaryFeature, 210);
+                const secHasImg = hasCoverImage(secondaryFeature);
+                const secAuthorId = getAuthorId(secondaryFeature);
+                const secAlt = secondaryFeature.coverImageAlt || secondaryFeature.title;
+              %>
+              <article class="secondary-feature" data-story-card="<%= secondaryFeature._id %>">
+                <div class="secondary-feature__content">
+                  <div class="story-meta">
+                    <% if (secondaryFeature.topic && secondaryFeature.topicSlug) { %>
+                      <a class="story-topic-link" href="/topic/<%= encodeURIComponent(secondaryFeature.topicSlug) %>"><%= secondaryFeature.topic %></a>
+                      <% if (secDate || secReadTime) { %>
+                        <span class="story-meta__sep" aria-hidden="true">&middot;</span>
+                      <% } %>
+                    <% } %>
+                    <% if (secDate) { %>
+                      <time datetime="<%= new Date(secondaryFeature.createdAt).toISOString() %>"><%= secDate %></time>
+                    <% } %>
+                    <% if (secDate && secReadTime) { %>
+                      <span class="story-meta__sep" aria-hidden="true">&middot;</span>
+                    <% } %>
+                    <% if (secReadTime) { %>
+                      <span><%= secReadTime %></span>
+                    <% } %>
+                  </div>
+
+                  <h3 class="secondary-feature__title">
+                    <a href="/blog/<%= secondaryFeature._id %>"><%= secondaryFeature.title %></a>
+                  </h3>
+
+                  <% if (secExcerpt) { %>
+                    <p class="secondary-feature__excerpt"><%= secExcerpt %></p>
+                  <% } %>
+
+                  <div class="secondary-feature__footer">
+                    <div class="author-byline">
+                      <img
+                        class="author-byline__avatar"
+                        src="<%= getAuthorAvatar(secondaryFeature) %>"
+                        alt="<%= getAuthorName(secondaryFeature) %>"
+                        width="28"
+                        height="28"
+                        data-avatar-image
+                        referrerpolicy="no-referrer"
+                      >
+                      <% if (secAuthorId) { %>
+                        <a class="author-byline__name author-byline__link" href="/user/profile/<%= secAuthorId %>"><%= getAuthorName(secondaryFeature) %></a>
+                      <% } else { %>
+                        <span class="author-byline__name"><%= getAuthorName(secondaryFeature) %></span>
+                      <% } %>
+                      <% if (isEditorialStory(secondaryFeature)) { %>
+                        <span class="story-meta__sep" aria-hidden="true">&middot;</span>
+                        <span class="editorial-attribution">Editorial</span>
+                      <% } %>
+                    </div>
+
+                    <%- include('./partials/storyActions', { story: secondaryFeature, user: locals.user, variant: 'card' }) %>
+                  </div>
+                </div>
+
+                <a
+                  class="secondary-feature__media-link"
+                  href="/blog/<%= secondaryFeature._id %>"
+                  aria-label="Read <%= secondaryFeature.title %>"
+                >
+                  <div class="story-media-frame secondary-feature__frame <%= secHasImg ? '' : 'is-fallback' %>">
+                    <% if (secHasImg) { %>
+                      <img
+                        class="story-media-frame__img"
+                        src="<%= secondaryFeature.coverImageURL %>"
+                        alt="<%= secAlt %>"
+                        data-cover-image
+                        loading="lazy"
+                        referrerpolicy="no-referrer"
+                      >
+                    <% } %>
+                    <div class="story-media-frame__fallback" aria-hidden="true">
+                      <span class="story-media-frame__monogram"><%= getMonogram(secondaryFeature.title) %></span>
+                      <span class="story-media-frame__caption">Blogify Edition</span>
+                    </div>
+                  </div>
+                </a>
+              </article>
+            <% } %>
+
+            <% if (visibleGridStories.length > 0) { %>
+              <div class="reading-grid" data-grid-layout="<%= gridLayoutMode %>">
+                <% visibleGridStories.forEach((blog) => { %>
+                  <%- include('./partials/storyCard', { blog: blog, user: locals.user, showAuthor: true }) %>
+                <% }) %>
+              </div>
+            <% } %>
+
+            <% if (hasMoreArchive) { %>
+              <div class="reading-room__archive-row">
+                <a class="read-more-link" href="/?view=all#reading-room">
+                  Browse full archive (<%= blogList.length %> stories)
+                  <span class="read-more-link__arrow" aria-hidden="true">&rarr;</span>
+                </a>
+              </div>
+            <% } else if (showAll && allGridStories.length > INITIAL_GRID_LIMIT) { %>
+              <div class="reading-room__archive-row">
+                <a class="read-more-link" href="/#reading-room">
+                  Return to curated front page
+                </a>
+              </div>
+            <% } %>
+          </div>
+        </section>
+      <% } %>
+
+      <% if (showHomepagePopular) { %>
+        <section class="home-section" id="popular-highlights" aria-labelledby="popular-highlights-heading">
+          <div class="page-container">
+            <div class="home-section__header">
+              <div class="editorial-section-heading">
+                <p class="editorial-section-kicker">Reader Favorites</p>
+                <h2 class="home-section__title" id="popular-highlights-heading">Popular Stories</h2>
+              </div>
+              <a class="read-more-link" href="/?sort=popular">
+                All popular
+                <span class="read-more-link__arrow" aria-hidden="true">&rarr;</span>
+              </a>
+            </div>
+
+            <div class="popular-editorial-grid">
+              <% homepagePopularItems.forEach((blog, index) => { %>
+                <%
+                  const postDate = formatDate(blog.createdAt);
+                  const postReadTime = estimateReadingTime(blog.body);
+                  const postExcerpt = createExcerpt(blog, 120);
+                  const postHasCover = hasCoverImage(blog);
+                  const postAuthorId = getAuthorId(blog);
+                  const postAlt = blog.coverImageAlt || blog.title;
+                  const rankLabel = String(index + 1).padStart(2, "0");
+                %>
+                <article class="popular-editorial-item" data-story-card="<%= blog._id %>">
+                  <a
+                    class="popular-editorial-item__media-link"
+                    href="/blog/<%= blog._id %>"
+                    aria-label="Read <%= blog.title %>"
+                  >
+                    <div class="story-media-frame popular-editorial-item__frame <%= postHasCover ? '' : 'is-fallback' %>">
+                      <% if (postHasCover) { %>
+                        <img
+                          class="story-media-frame__img"
+                          src="<%= blog.coverImageURL %>"
+                          alt="<%= postAlt %>"
+                          data-cover-image
+                          loading="lazy"
+                          referrerpolicy="no-referrer"
+                        >
+                      <% } %>
+                      <div class="story-media-frame__fallback" aria-hidden="true">
+                        <span class="story-media-frame__monogram"><%= getMonogram(blog.title) %></span>
+                      </div>
+                    </div>
+                  </a>
+
+                  <div class="popular-editorial-item__body">
+                    <div class="story-meta">
+                      <span class="popular-editorial-item__index"><%= rankLabel %></span>
+                      <span class="story-meta__sep" aria-hidden="true">&middot;</span>
+                      <% if (blog.topic && blog.topicSlug) { %>
+                        <a class="story-topic-link" href="/topic/<%= encodeURIComponent(blog.topicSlug) %>"><%= blog.topic %></a>
+                        <% if (postReadTime) { %>
+                          <span class="story-meta__sep" aria-hidden="true">&middot;</span>
+                        <% } %>
+                      <% } %>
+                      <% if (postReadTime) { %>
+                        <span><%= postReadTime %></span>
+                      <% } %>
+                    </div>
+
+                    <h3 class="popular-editorial-item__title">
+                      <a href="/blog/<%= blog._id %>"><%= blog.title %></a>
+                    </h3>
+
+                    <% if (postExcerpt) { %>
+                      <p class="popular-editorial-item__excerpt"><%= postExcerpt %></p>
+                    <% } %>
+
+                    <div class="popular-editorial-item__footer">
+                      <div class="author-byline">
+                        <% if (postAuthorId) { %>
+                          <a class="author-byline__name author-byline__link" href="/user/profile/<%= postAuthorId %>"><%= getAuthorName(blog) %></a>
+                        <% } else { %>
+                          <span class="author-byline__name"><%= getAuthorName(blog) %></span>
+                        <% } %>
+                        <% if (postDate) { %>
+                          <span class="story-meta__sep" aria-hidden="true">&middot;</span>
+                          <time class="editorial-attribution" datetime="<%= new Date(blog.createdAt).toISOString() %>"><%= postDate %></time>
+                        <% } %>
+                      </div>
+
+                      <%- include('./partials/storyActions', { story: blog, user: locals.user, variant: 'card' }) %>
+                    </div>
+                  </div>
+                </article>
+              <% }) %>
+            </div>
+          </div>
+        </section>
+      <% } %>
+    <% } else { %>
+      <section class="home-empty" id="home-empty" aria-labelledby="empty-state-heading">
+        <div class="page-container">
+          <div class="empty-state">
+            <h1 class="empty-state__title" id="empty-state-heading">The archive is open for its first story</h1>
+            <p class="empty-state__description">
+              No stories have been published yet. Blogify welcomes essays, notebooks, and perspectives on any subject.
+            </p>
+            <div class="empty-state__actions">
+              <% if (locals.user) { %>
+                <a class="btn-editorial btn-editorial-primary" href="/blog/add-new">Publish the First Story</a>
+              <% } else { %>
+                <a class="btn-editorial btn-editorial-primary" href="/user/signup">Create Account</a>
+                <a class="btn-editorial btn-editorial-secondary" href="/user/signin">Sign in</a>
+              <% } %>
+            </div>
+          </div>
+        </div>
+      </section>
+    <% } %>
+
+    <% if (topicList.length > 0) { %>
+      <section class="home-section" id="explore-topics" aria-labelledby="explore-topics-heading">
+        <div class="page-container">
+          <div class="topic-index-layout">
+            <div class="topic-index-intro">
+              <div class="editorial-section-heading">
+                <p class="editorial-section-kicker">Subject Index</p>
+                <h2 class="home-section__title" id="explore-topics-heading">Explore Topics</h2>
+              </div>
+              <p class="topic-index-intro__lead">
+                Subjects emerge organically from what writers choose to explore. Follow an editorial thread or search the complete archive.
+              </p>
+              <a class="read-more-link" href="/topics">
+                Full topic directory
+                <span class="read-more-link__arrow" aria-hidden="true">&rarr;</span>
+              </a>
+            </div>
+
+            <div class="topic-index-grid">
+              <% topicList.slice(0, 8).forEach((topic, index) => { %>
+                <a class="topic-index-row" href="/topic/<%= encodeURIComponent(topic.slug) %>">
+                  <span class="topic-index-row__left">
+                    <span class="topic-index-row__num"><%= String(index + 1).padStart(2, "0") %></span>
+                    <span class="topic-index-row__name"><%= topic.label %></span>
+                  </span>
+                  <span class="topic-index-row__right">
+                    <span><%= topic.count %> <%= topic.count === 1 ? "story" : "stories" %></span>
+                    <span class="topic-index-row__arrow" aria-hidden="true">&rarr;</span>
+                  </span>
+                </a>
+              <% }) %>
+            </div>
+          </div>
+        </div>
+      </section>
+    <% } %>
+
+    <% if (showWritersDirectory) { %>
+      <section class="home-section" id="writers" aria-labelledby="writers-heading">
+        <div class="page-container">
+          <div class="home-section__header">
+            <div class="editorial-section-heading">
+              <p class="editorial-section-kicker">Contributors</p>
+              <h2 class="home-section__title" id="writers-heading">Writers on Blogify</h2>
+            </div>
+            <p class="home-section__meta">
+              <%= authorList.length %> published <%= authorList.length === 1 ? "author" : "authors" %>
+            </p>
+          </div>
+
+          <div class="writers-directory">
+            <% authorList.forEach((author) => { %>
+              <a class="writer-row" href="/user/profile/<%= author._id %>">
+                <img
+                  class="writer-row__avatar"
+                  src="<%= author.profileImageURL %>"
+                  alt="<%= author.fullName %>"
+                  width="48"
+                  height="48"
+                  data-avatar-image
+                  referrerpolicy="no-referrer"
+                >
+                <div class="writer-row__info">
+                  <span class="writer-row__role">
+                    <%= author.isEditorialAccount ? "Editorial Desk" : "Independent Writer" %>
+                  </span>
+                  <span class="writer-row__name"><%= author.fullName %></span>
+                  <span class="writer-row__meta">
+                    <%= author.storyCount %> <%= author.storyCount === 1 ? "published story" : "published stories" %>
+                  </span>
+                </div>
+                <span class="writer-row__arrow" aria-hidden="true">&rarr;</span>
+              </a>
+            <% }) %>
+          </div>
+        </div>
+      </section>
+    <% } %>
+
+    <section class="closing-invitation" aria-labelledby="closing-invitation-heading">
+      <div class="page-container">
+        <div class="closing-invitation__inner">
+          <div class="closing-invitation__content">
+            <p class="editorial-section-kicker">Open Publishing</p>
+            <h2 class="closing-invitation__title" id="closing-invitation-heading">
+              Every perspective deserves a quiet room <em>to be read.</em>
+            </h2>
+            <p class="closing-invitation__body">
+              Blogify is open to independent writers on every subject &mdash; from design notebooks and field essays to engineering reflections and cultural criticism. Sign in to publish in a calm, focused studio.
+            </p>
+          </div>
+
+          <div class="closing-invitation__actions">
+            <a class="btn-editorial btn-editorial-accent btn-editorial-lg" href="<%= writeHref %>">
+              Start Writing
+            </a>
+            <% if (locals.user) { %>
+              <a class="read-more-link" href="/user/dashboard">
+                Your dashboard
+                <span class="read-more-link__arrow" aria-hidden="true">&rarr;</span>
+              </a>
+            <% } else { %>
+              <a class="read-more-link" href="/user/signup">
+                Create an account
+                <span class="read-more-link__arrow" aria-hidden="true">&rarr;</span>
+              </a>
+            <% } %>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <%- include('./partials/footer') %>
+  <%- include('./partials/script') %>
+</body>
+</html>

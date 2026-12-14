@@ -1,0 +1,168 @@
+<%
+  const blogList = Array.isArray(blogs) ? blogs : [];
+  const authorAvatar =
+    author && author.profileImageURL
+      ? author.profileImageURL
+      : "/images/default.png";
+
+  function createExcerpt(body, maxLength) {
+    if (typeof body !== "string") return "";
+    const normalized = body.replace(/\s+/g, " ").trim();
+    if (!normalized) return "";
+    if (normalized.length <= maxLength) return normalized;
+    const clipped = normalized.slice(0, maxLength);
+    const lastSpace = clipped.lastIndexOf(" ");
+    return (lastSpace > maxLength * 0.6 ? clipped.slice(0, lastSpace) : clipped).trim() + "…";
+  }
+
+  function formatDate(dateValue) {
+    if (!dateValue) return null;
+    const parsed = new Date(dateValue);
+    if (Number.isNaN(parsed.getTime())) return null;
+    return parsed.toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+  }
+
+  function formatMemberSince(dateValue) {
+    if (!dateValue) return null;
+    const parsed = new Date(dateValue);
+    if (Number.isNaN(parsed.getTime())) return null;
+    return parsed.toLocaleDateString("en-US", {
+      month: "long",
+      year: "numeric",
+    });
+  }
+
+  function estimateReadingTime(body) {
+    if (typeof body !== "string") return null;
+    const words = body.trim().split(/\s+/).filter(Boolean).length;
+    if (words === 0) return null;
+    return Math.max(1, Math.ceil(words / 200)) + " min read";
+  }
+
+  function hasCoverImage(blog) {
+    return Boolean(
+      blog &&
+      typeof blog.coverImageURL === "string" &&
+      blog.coverImageURL.trim().length > 0
+    );
+  }
+
+  function getMonogram(title) {
+    if (typeof title === "string") {
+      const match = title.trim().match(/[A-Za-z0-9]/);
+      if (match) return match[0].toUpperCase();
+    }
+    return "B";
+  }
+
+  const memberSince = formatMemberSince(author && author.createdAt);
+%>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <%- include('./partials/head') %>
+  <title><%= author.fullName %> — Blogify</title>
+</head>
+
+<body class="editorial-page">
+  <%- include('./partials/nav') %>
+
+  <main class="editorial-main">
+    <section class="profile-banner" aria-labelledby="author-profile-heading">
+      <div class="page-container">
+        <div class="profile-banner__layout">
+          <div class="profile-banner__identity">
+            <img
+              class="profile-banner__avatar"
+              src="<%= authorAvatar %>"
+              alt="<%= author.fullName %>"
+              width="92"
+              height="92"
+              data-avatar-image
+            >
+            <div class="profile-banner__copy">
+              <p class="profile-banner__kicker">
+                <%= author && author.isEditorialAccount ? "Editorial Publisher" : "Author Profile" %>
+              </p>
+              <h1 class="profile-banner__title" id="author-profile-heading">
+                <%= author.fullName %>
+              </h1>
+              <% if (author && author.isEditorialAccount) { %>
+                <p class="profile-banner__description">
+                  Curated starter essays published by the Blogify editorial desk alongside independent community writers.
+                </p>
+              <% } %>
+              <div class="profile-banner__meta">
+                <span>
+                  <%= blogList.length %> <%= blogList.length === 1 ? "published story" : "published stories" %>
+                </span>
+                <% if (memberSince) { %>
+                  <span class="story-meta__sep" aria-hidden="true">&middot;</span>
+                  <span><%= author && author.isEditorialAccount ? "Established" : "Joined" %> <%= memberSince %></span>
+                <% } %>
+              </div>
+            </div>
+          </div>
+
+          <div class="profile-banner__actions">
+            <% if (isOwner) { %>
+              <a class="btn-editorial btn-editorial-primary" href="/user/profile/edit">Edit Profile</a>
+              <a class="btn-editorial btn-editorial-secondary" href="/user/dashboard">Dashboard</a>
+            <% } else { %>
+              <a class="btn-editorial btn-editorial-secondary" href="/">All Stories</a>
+            <% } %>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="home-section" aria-labelledby="author-stories-heading">
+      <div class="page-container">
+        <div class="home-section__header">
+          <div class="editorial-section-heading">
+            <p class="editorial-section-kicker">Published Archive</p>
+            <h2 class="home-section__title" id="author-stories-heading">
+              Published by <%= author.fullName %>
+            </h2>
+          </div>
+          <p class="home-section__meta">
+            <%= blogList.length %> <%= blogList.length === 1 ? "article" : "articles" %>
+          </p>
+        </div>
+
+        <% if (blogList.length > 0) { %>
+          <div
+            class="reading-grid"
+            data-grid-layout="<%= (blogList.length === 2 || blogList.length === 4) ? 'two-up' : 'three-up' %>"
+          >
+            <% blogList.forEach((blog) => { %>
+              <%- include('./partials/storyCard', { blog: blog, user: locals.user, showAuthor: false }) %>
+            <% }) %>
+          </div>
+        <% } else { %>
+          <div class="empty-state">
+            <h3 class="empty-state__title">No published stories yet</h3>
+            <p class="empty-state__description">
+              <%= author.fullName %> has not published any stories on Blogify yet.
+            </p>
+            <div class="empty-state__actions">
+              <% if (isOwner) { %>
+                <a class="btn-editorial btn-editorial-primary" href="/blog/add-new">Write a Story</a>
+              <% } else { %>
+                <a class="btn-editorial btn-editorial-secondary" href="/">Explore All Stories</a>
+              <% } %>
+            </div>
+          </div>
+        <% } %>
+      </div>
+    </section>
+  </main>
+
+  <%- include('./partials/footer') %>
+  <%- include('./partials/script') %>
+</body>
+</html>

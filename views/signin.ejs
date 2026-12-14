@@ -1,0 +1,78 @@
+<%
+  const initialEmail =
+    typeof formValues === "object" && formValues && typeof formValues.email === "string"
+      ? formValues.email
+      : "";
+%>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <%- include('./partials/head') %>
+  <title>Sign In — Blogify</title>
+</head>
+
+<body class="editorial-page">
+  <%- include('./partials/nav') %>
+
+  <main class="editorial-main">
+    <section class="auth-section" aria-labelledby="signin-heading">
+      <div class="page-container">
+        <div class="auth-card">
+          <header class="auth-card__header">
+            <p class="auth-card__kicker">Welcome Back</p>
+            <h1 class="auth-card__title" id="signin-heading">Sign in to Blogify</h1>
+            <p class="auth-card__subtitle">
+              Continue writing, manage your stories, and join discussions.
+            </p>
+          </header>
+
+          <form action="/user/signin" method="post">
+            <div class="editorial-form-group">
+              <label for="email" class="editorial-label">Email address</label>
+              <input
+                type="email"
+                name="email"
+                class="editorial-input"
+                id="email"
+                value="<%= initialEmail %>"
+                autocomplete="email"
+                aria-describedby="emailHelp"
+                required
+              >
+              <p id="emailHelp" class="editorial-help">
+                We&rsquo;ll never share your email with anyone else.
+              </p>
+            </div>
+
+            <div class="editorial-form-group">
+              <label for="password" class="editorial-label">Password</label>
+              <input
+                type="password"
+                name="password"
+                class="editorial-input"
+                id="password"
+                autocomplete="current-password"
+                required
+              >
+            </div>
+
+            <button
+              type="submit"
+              class="btn-editorial btn-editorial-primary btn-editorial-lg auth-card__submit"
+            >Sign In</button>
+          </form>
+
+          <div class="auth-card__footer">
+            <p>
+              New to Blogify? <a href="/user/signup">Create an account</a>
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <%- include('./partials/footer') %>
+  <%- include('./partials/script') %>
+</body>
+</html>

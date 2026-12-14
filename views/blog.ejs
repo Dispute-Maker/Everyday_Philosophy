@@ -1,0 +1,415 @@
+<%
+  const commentList = Array.isArray(comments) ? comments : [];
+  const relatedList = Array.isArray(relatedBlogs) ? relatedBlogs : [];
+  const storyTags = Array.isArray(blog.tags) ? blog.tags : [];
+
+  function formatDate(dateValue) {
+    if (!dateValue) return null;
+    const parsed = new Date(dateValue);
+    if (Number.isNaN(parsed.getTime())) return null;
+    return parsed.toLocaleDateString("en-US", {
+      month: "long",
+      day: "numeric",
+      year: "numeric",
+    });
+  }
+
+  function estimateReadingTime(body) {
+    if (typeof body !== "string") return null;
+    const words = body.trim().split(/\s+/).filter(Boolean).length;
+    if (words === 0) return null;
+    return Math.max(1, Math.ceil(words / 200)) + " min read";
+  }
+
+  function parseProseBlocks(body) {
+    if (typeof body !== "string") return [];
+    const rawBlocks = body
+      .replace(/\r\n/g, "\n")
+      .split(/\n\s*\n/)
+      .map((block) => block.trim())
+      .filter(Boolean);
+
+    let seenFirstParagraph = false;
+    return rawBlocks.map((block) => {
+      if (/^(\*\s*\*\s*\*|---)$/.test(block)) {
+        return { type: "divider" };
+      }
+      if (/^##\s+/.test(block)) {
+        return { type: "heading", text: block.replace(/^##\s+/, "").trim() };
+      }
+      if (/^>\s+/.test(block)) {
+        const quoteText = block
+          .split("\n")
+          .map((line) => line.replace(/^>\s*/, "").trim())
+          .join(" ");
+        return { type: "quote", text: quoteText };
+      }
+      const isLead = !seenFirstParagraph && block.length >= 90;
+      if (!seenFirstParagraph) seenFirstParagraph = true;
+      return { type: "paragraph", lines: block.split("\n"), isLead };
+    });
+  }
+
+  function getAuthorName(entity) {
+    if (entity && entity.createdBy && entity.createdBy.fullName) {
+      return entity.createdBy.fullName;
+    }
+    return "Blogify Writer";
+  }
+
+  function getAuthorAvatar(entity) {
+    if (entity && entity.createdBy && entity.createdBy.profileImageURL) {
+      return entity.createdBy.profileImageURL;
+    }
+    return "/images/default.png";
+  }
+
+  function hasCoverImage(article) {
+    return Boolean(
+      article &&
+      typeof article.coverImageURL === "string" &&
+      article.coverImageURL.trim().length > 0
+    );
+  }
+
+  function getMonogram(title) {
+    if (typeof title === "string") {
+      const match = title.trim().match(/[A-Za-z0-9]/);
+      if (match) return match[0].toUpperCase();
+    }
+    return "B";
+  }
+
+  function getAuthorId(entity) {
+    if (entity && entity.createdBy && entity.createdBy._id) {
+      return String(entity.createdBy._id);
+    }
+    return null;
+  }
+
+  const publishedDate = formatDate(blog.createdAt);
+  const readingTime = estimateReadingTime(blog.body);
+  const proseBlocks = parseProseBlocks(blog.body);
+  const coverAvailable = hasCoverImage(blog);
+  const coverAlt = blog.coverImageAlt || blog.title;
+  const authorName = getAuthorName(blog);
+  const authorAvatar = getAuthorAvatar(blog);
+  const authorId = getAuthorId(blog);
+  const isEditorialArticle = Boolean(
+    blog.isEditorial || (blog.createdBy && blog.createdBy.isEditorialAccount)
+  );
+%>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <%- include('./partials/head') %>
+  <title><%= blog.title %> — Blogify</title>
+</head>
+
+<body class="article-page">
+  <%- include('./partials/nav') %>
+
+  <div
+    class="reading-progress"
+    data-reading-progress
+    role="progressbar"
+    aria-label="Reading progress"
+    aria-valuemin="0"
+    aria-valuemax="100"
+    aria-valuenow="0"
+  >
+    <div class="reading-progress__bar" data-reading-progress-bar></div>
+  </div>
+
+  <main class="article-main">
+    <div class="page-container page-container--prose">
+      <div class="article-back-bar">
+        <a class="article-back-link" href="/">
+          <span class="article-back-link__arrow" aria-hidden="true">&larr;</span>
+          Back to all stories
+        </a>
+        <% if (blog.topic && blog.topicSlug) { %>
+          <span class="story-meta__sep" aria-hidden="true">&middot;</span>
+          <a class="editorial-link--muted" href="/topic/<%= encodeURIComponent(blog.topicSlug) %>">
+            More in <%= blog.topic %>
+          </a>
+        <% } %>
+      </div>
+    </div>
+
+    <article data-article-content aria-labelledby="article-title">
+      <header class="article-header">
+        <div class="page-container page-container--prose">
+          <% if (blog.topic && blog.topicSlug) { %>
+            <p class="article-topic-kicker">
+              <a class="story-topic-link" href="/topic/<%= encodeURIComponent(blog.topicSlug) %>"><%= blog.topic %></a>
+            </p>
+          <% } %>
+          <h1 class="article-header__title" id="article-title"><%= blog.title %></h1>
+
+          <div class="article-header__byline">
+            <div class="article-author">
+              <img
+                class="article-author__avatar"
+                src="<%= authorAvatar %>"
+                alt="<%= authorName %>"
+                width="44"
+                height="44"
+                data-avatar-image
+                referrerpolicy="no-referrer"
+              >
+              <div class="article-author__info">
+                <% if (authorId) { %>
+                  <a class="article-author__name author-byline__link" href="/user/profile/<%= authorId %>"><%= authorName %></a>
+                <% } else { %>
+                  <span class="article-author__name"><%= authorName %></span>
+                <% } %>
+                <% if (publishedDate || readingTime || isEditorialArticle) { %>
+                  <div class="article-author__meta">
+                    <% if (isEditorialArticle) { %>
+                      <span class="editorial-attribution">Curated Editorial</span>
+                      <% if (publishedDate || readingTime) { %>
+                        <span class="story-meta__sep" aria-hidden="true">&middot;</span>
+                      <% } %>
+                    <% } %>
+                    <% if (publishedDate) { %>
+                      <time datetime="<%= new Date(blog.createdAt).toISOString() %>"><%= publishedDate %></time>
+                    <% } %>
+                    <% if (publishedDate && readingTime) { %>
+                      <span class="story-meta__sep" aria-hidden="true">&middot;</span>
+                    <% } %>
+                    <% if (readingTime) { %>
+                      <span><%= readingTime %></span>
+                    <% } %>
+                  </div>
+                <% } %>
+              </div>
+            </div>
+
+            <div class="article-header__actions">
+              <%- include('./partials/storyActions', { story: blog, user: locals.user, variant: 'article' }) %>
+              <a class="editorial-link--muted" href="#comments">
+                <%= commentList.length %> <%= commentList.length === 1 ? "comment" : "comments" %>
+              </a>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div class="article-cover">
+        <figure class="article-cover__figure">
+          <div class="story-media-frame article-cover__frame <%= coverAvailable ? '' : 'is-fallback' %>">
+            <% if (coverAvailable) { %>
+              <img
+                class="story-media-frame__img"
+                src="<%= blog.coverImageURL %>"
+                alt="<%= coverAlt %>"
+                loading="eager"
+                decoding="async"
+                data-cover-image
+                referrerpolicy="no-referrer"
+              >
+            <% } %>
+            <div class="story-media-frame__fallback" aria-hidden="true">
+              <span class="story-media-frame__monogram"><%= getMonogram(blog.title) %></span>
+              <span class="story-media-frame__caption">Blogify Edition</span>
+            </div>
+          </div>
+        </figure>
+      </div>
+
+      <div class="page-container page-container--prose">
+        <div class="article-prose">
+          <% if (proseBlocks.length > 0) { %>
+            <% proseBlocks.forEach((block) => { %>
+              <% if (block.type === "heading") { %>
+                <h2 class="article-prose__heading"><%= block.text %></h2>
+              <% } else if (block.type === "quote") { %>
+                <blockquote class="article-prose__pullquote"><%= block.text %></blockquote>
+              <% } else if (block.type === "divider") { %>
+                <hr class="article-prose__divider">
+              <% } else { %>
+                <p class="<%= block.isLead ? 'article-prose__lead' : '' %>">
+                  <% block.lines.forEach((line, index) => { %><%= line %><% if (index < block.lines.length - 1) { %><br><% } %><% }) %>
+                </p>
+              <% } %>
+            <% }) %>
+          <% } else if (blog.body) { %>
+            <p><%= blog.body %></p>
+          <% } %>
+        </div>
+
+        <% if (storyTags.length > 0) { %>
+          <div class="article-tags" aria-label="Story tags">
+            <span class="article-tags__label">Tagged</span>
+            <div class="article-tags__list">
+              <% storyTags.forEach((tag) => { %>
+                <a class="topic-filter-chip" href="/topic/<%= encodeURIComponent(tag.slug) %>"><%= tag.label %></a>
+              <% }) %>
+            </div>
+          </div>
+        <% } %>
+
+        <div class="article-engagement-bar" aria-label="Story actions">
+          <%- include('./partials/storyActions', { story: blog, user: locals.user, variant: 'article' }) %>
+          <a class="editorial-link--muted" href="#comments">
+            <%= commentList.length %> <%= commentList.length === 1 ? "comment" : "comments" %>
+          </a>
+        </div>
+
+        <footer class="article-endnote">
+          <div class="article-author">
+            <img
+              class="article-author__avatar"
+              src="<%= authorAvatar %>"
+              alt="<%= authorName %>"
+              width="44"
+              height="44"
+              data-avatar-image
+              referrerpolicy="no-referrer"
+            >
+            <div class="article-author__info">
+              <span class="article-endnote__label">
+                <%= isEditorialArticle ? "Published by" : "Written by" %>
+              </span>
+              <% if (authorId) { %>
+                <a class="article-author__name author-byline__link" href="/user/profile/<%= authorId %>"><%= authorName %></a>
+              <% } else { %>
+                <span class="article-author__name"><%= authorName %></span>
+              <% } %>
+            </div>
+          </div>
+
+          <a class="article-back-link" href="/">
+            <span class="article-back-link__arrow" aria-hidden="true">&larr;</span>
+            More stories
+          </a>
+        </footer>
+      </div>
+    </article>
+
+    <section class="comments-section" id="comments" aria-labelledby="comments-heading">
+      <div class="page-container page-container--prose">
+        <div class="comments-section__header">
+          <h2 class="comments-section__title" id="comments-heading">Comments</h2>
+          <p class="comments-section__count">
+            <%= commentList.length %> <%= commentList.length === 1 ? "response" : "responses" %>
+          </p>
+        </div>
+
+        <% if (locals.user) { %>
+          <form
+            class="comment-composer"
+            action="/blog/comment/<%= blog._id %>"
+            method="post"
+          >
+            <label for="comment-content" class="editorial-label">Add a comment</label>
+            <textarea
+              id="comment-content"
+              name="content"
+              class="editorial-textarea comment-composer__textarea"
+              rows="4"
+              placeholder="Share your thoughts on this story..."
+              required
+            ></textarea>
+            <div class="comment-composer__footer">
+              <p class="comment-composer__as">
+                Commenting as <strong><%= locals.user.fullName %></strong>
+              </p>
+              <button type="submit" class="btn-editorial btn-editorial-primary">
+                Post Comment
+              </button>
+            </div>
+          </form>
+        <% } else { %>
+          <div class="comment-auth-prompt">
+            <p class="comment-auth-prompt__text">
+              Sign in to join the conversation and leave a comment.
+            </p>
+            <div class="comment-auth-prompt__actions">
+              <a class="btn-editorial btn-editorial-primary btn-editorial-sm" href="/user/signin">Sign in</a>
+              <a class="btn-editorial btn-editorial-secondary btn-editorial-sm" href="/user/signup">Create Account</a>
+            </div>
+          </div>
+        <% } %>
+
+        <% if (commentList.length > 0) { %>
+          <div class="comments-list">
+            <% commentList.forEach((comment) => { %>
+              <%
+                const commenterName = getAuthorName(comment);
+                const commenterAvatar = getAuthorAvatar(comment);
+                const commentDate = formatDate(comment.createdAt);
+              %>
+              <article class="comment-item">
+                <header class="comment-item__header">
+                  <img
+                    class="comment-item__avatar"
+                    src="<%= commenterAvatar %>"
+                    alt="<%= commenterName %>"
+                    width="36"
+                    height="36"
+                    data-avatar-image
+                    referrerpolicy="no-referrer"
+                  >
+                  <div class="comment-item__meta">
+                    <% const commenterId = getAuthorId(comment); %>
+                    <% if (commenterId) { %>
+                      <a class="comment-item__author author-byline__link" href="/user/profile/<%= commenterId %>"><%= commenterName %></a>
+                    <% } else { %>
+                      <span class="comment-item__author"><%= commenterName %></span>
+                    <% } %>
+                    <% if (commentDate) { %>
+                      <time
+                        class="comment-item__date"
+                        datetime="<%= new Date(comment.createdAt).toISOString() %>"
+                      ><%= commentDate %></time>
+                    <% } %>
+                  </div>
+                </header>
+                <p class="comment-item__body"><%= comment.content %></p>
+              </article>
+            <% }) %>
+          </div>
+        <% } else { %>
+          <div class="comments-empty">
+            <p class="comments-empty__text">
+              No comments yet. Be the first to share a perspective.
+            </p>
+          </div>
+        <% } %>
+      </div>
+    </section>
+
+    <% if (relatedList.length > 0) { %>
+      <section class="related-stories" aria-labelledby="related-stories-heading">
+        <div class="page-container">
+          <div class="home-section__header">
+            <div class="editorial-section-heading">
+              <p class="editorial-section-kicker">Continue Reading</p>
+              <h2 class="home-section__title" id="related-stories-heading">More to Read</h2>
+            </div>
+            <a class="read-more-link" href="<%= blog.topicSlug ? '/topic/' + encodeURIComponent(blog.topicSlug) : '/' %>">
+              <%= blog.topic ? 'Explore ' + blog.topic : 'All stories' %>
+              <span class="read-more-link__arrow" aria-hidden="true">&rarr;</span>
+            </a>
+          </div>
+
+          <div
+            class="reading-grid"
+            data-grid-layout="<%= (relatedList.length === 2 || relatedList.length === 4) ? 'two-up' : 'three-up' %>"
+          >
+            <% relatedList.forEach((relatedBlog) => { %>
+              <%- include('./partials/storyCard', { blog: relatedBlog, user: locals.user, showAuthor: true }) %>
+            <% }) %>
+          </div>
+        </div>
+      </section>
+    <% } %>
+  </main>
+
+  <%- include('./partials/footer') %>
+  <%- include('./partials/script') %>
+  <script src="/js/reading-progress.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,101 @@
+<%
+  const initialFullName =
+    typeof formValues === "object" && formValues && typeof formValues.fullName === "string"
+      ? formValues.fullName
+      : "";
+  const initialEmail =
+    typeof formValues === "object" && formValues && typeof formValues.email === "string"
+      ? formValues.email
+      : "";
+%>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <%- include('./partials/head') %>
+  <title>Create Account — Blogify</title>
+</head>
+
+<body class="editorial-page">
+  <%- include('./partials/nav') %>
+
+  <main class="editorial-main">
+    <section class="auth-section" aria-labelledby="signup-heading">
+      <div class="page-container">
+        <div class="auth-card">
+          <header class="auth-card__header">
+            <p class="auth-card__kicker">Join the Journal</p>
+            <h1 class="auth-card__title" id="signup-heading">Create your account</h1>
+            <p class="auth-card__subtitle">
+              Publish stories, build your author archive, and participate in reader conversations.
+            </p>
+          </header>
+
+          <form action="/user/signup" method="post">
+            <div class="editorial-form-group">
+              <label for="fullName" class="editorial-label">Full Name</label>
+              <input
+                type="text"
+                name="fullName"
+                class="editorial-input"
+                id="fullName"
+                value="<%= initialFullName %>"
+                autocomplete="name"
+                required
+              >
+            </div>
+
+            <div class="editorial-form-group">
+              <label for="email" class="editorial-label">Email address</label>
+              <input
+                type="email"
+                name="email"
+                class="editorial-input"
+                id="email"
+                value="<%= initialEmail %>"
+                autocomplete="email"
+                aria-describedby="emailHelp"
+                required
+              >
+              <p id="emailHelp" class="editorial-help">
+                We&rsquo;ll never share your email with anyone else.
+              </p>
+            </div>
+
+            <div class="editorial-form-group">
+              <label for="password" class="editorial-label">Password</label>
+              <input
+                type="password"
+                name="password"
+                class="editorial-input"
+                id="password"
+                minlength="8"
+                maxlength="128"
+                autocomplete="new-password"
+                aria-describedby="passwordHelp"
+                required
+              >
+              <p id="passwordHelp" class="editorial-help">
+                Use at least 8 characters.
+              </p>
+            </div>
+
+            <button
+              type="submit"
+              class="btn-editorial btn-editorial-primary btn-editorial-lg auth-card__submit"
+            >Create Account</button>
+          </form>
+
+          <div class="auth-card__footer">
+            <p>
+              Already have an account? <a href="/user/signin">Sign in</a>
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <%- include('./partials/footer') %>
+  <%- include('./partials/script') %>
+</body>
+</html>

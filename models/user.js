@@ -1,0 +1,487 @@
+const mongoose = require("mongoose");
+const {
+  createHmac,
+  randomBytes,
+  scryptSync,
+  timingSafeEqual,
+} = require("crypto");
+const { createTokenForUser } = require("../services/authentication");
+const { memoryStore, isDbConnected, generateId } = require("../services/memoryStore");
+const { model, Schema } = mongoose;
+
+const SCRYPT_PREFIX = "scrypt$";
+const SCRYPT_KEYLEN = 64;
+const SCRYPT_OPTIONS = { N: 16384, r: 8, p: 1 };
+
+function normalizeEmail(email) {
+  return typeof email === "string" ? email.trim().toLowerCase() : "";
+}
+
+function hashPasswordScrypt(plainPassword, existingSalt) {
+  const salt = existingSalt || randomBytes(16).toString("hex");
+  const derived = scryptSync(
+    plainPassword,
+    salt,
+    SCRYPT_KEYLEN,
+    SCRYPT_OPTIONS
+  ).toString("hex");
+  return {
+    salt,
+    hash: `${SCRYPT_PREFIX}${derived}`,
+  };
+}
+
+function safeHexEqual(aHex, bHex) {
+  if (typeof aHex !== "string" || typeof bHex !== "string") return false;
+  const bufA = Buffer.from(aHex, "utf8");
+  const bufB = Buffer.from(bHex, "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
+
+function verifyPasswordRecord(plainPassword, storedHash, storedSalt) {
+  if (
+    typeof plainPassword !== "string" ||
+    typeof storedHash !== "string" ||
+    typeof storedSalt !== "string"
+  ) {
+    return { valid: false, needsUpgrade: false };
+  }
+
+  if (storedHash.startsWith(SCRYPT_PREFIX)) {
+    const expectedHex = storedHash.slice(SCRYPT_PREFIX.length);
+    const candidateHex = scryptSync(
+      plainPassword,
+      storedSalt,
+      SCRYPT_KEYLEN,
+      SCRYPT_OPTIONS
+    ).toString("hex");
+    return {
+      valid: safeHexEqual(expectedHex, candidateHex),
+      needsUpgrade: false,
+    };
+  }
+
+  // Backward-compatible verification for legacy HMAC-SHA256 records
+  const legacyCandidate = createHmac("sha256", storedSalt)
+    .update(plainPassword)
+    .digest("hex");
+  return {
+    valid: safeHexEqual(storedHash, legacyCandidate),
+    needsUpgrade: true,
+  };
+}
+
+const userSchema = new Schema(
+  {
+    fullName: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    email: {
+      type: String,
+      required: true,
+      unique: true,
+      trim: true,
+      lowercase: true,
+    },
+    password: {
+      type: String,
+      required: true,
+    },
+    salt: {
+      type: String,
+    },
+    profileImageURL: {
+      type: String,
+      default: "/images/default.png",
+    },
+    role: {
+      type: String,
+      enum: ["USER", "ADMIN"],
+      default: "USER",
+    },
+    isEditorialAccount: {
+      type: Boolean,
+      default: false,
+    },
+    bookmarks: {
+      type: [{ type: Schema.Types.ObjectId, ref: "blog" }],
+      default: [],
+    },
+  },
+  { timestamps: true }
+);
+
+userSchema.pre("save", function () {
+  const user = this;
+
+  if (user.isModified("email") && typeof user.email === "string") {
+    user.email = normalizeEmail(user.email);
+  }
+
+  if (!user.isModified("password")) return;
+  if (typeof user.password === "string" && user.password.startsWith(SCRYPT_PREFIX)) {
+    return;
+  }
+
+  const { salt, hash } = hashPasswordScrypt(user.password);
+  this.salt = salt;
+  this.password = hash;
+});
+
+userSchema.static("matchPasswordAndGenerateToken", async function (email, password) {
+  const normalizedEmail = normalizeEmail(email);
+  if (!normalizedEmail || typeof password !== "string" || !password) {
+    throw new Error("Incorrect Email or Password");
+  }
+
+  let user;
+  if (isDbConnected()) {
+    user = await this.findOne({ email: normalizedEmail });
+    if (!user && typeof email === "string" && email.trim() !== normalizedEmail) {
+      user = await this.findOne({ email: email.trim() });
+    }
+  } else {
+    user = memoryStore.users.find(
+      (u) => normalizeEmail(u.email) === normalizedEmail
+    );
+  }
+
+  if (!user || user.isEditorialAccount) {
+    throw new Error("Incorrect Email or Password");
+  }
+
+  const verification = verifyPasswordRecord(password, user.password, user.salt);
+  if (!verification.valid) {
+    throw new Error("Incorrect Email or Password");
+  }
+
+  // Transparently upgrade legacy HMAC-SHA256 passwords to scrypt on login
+  if (verification.needsUpgrade) {
+    const upgraded = hashPasswordScrypt(password);
+    if (isDbConnected()) {
+      await this.updateOne(
+        { _id: user._id },
+        {
+          $set: {
+            salt: upgraded.salt,
+            password: upgraded.hash,
+            email: normalizedEmail,
+          },
+        }
+      );
+    } else {
+      user.salt = upgraded.salt;
+      user.password = upgraded.hash;
+      user.email = normalizedEmail;
+      user.updatedAt = new Date();
+    }
+  }
+
+  return createTokenForUser(user);
+});
+
+const MongooseUser = model("user", userSchema);
+
+function stripSensitiveFields(doc) {
+  if (!doc) return null;
+  const plain = typeof doc.toObject === "function" ? doc.toObject() : { ...doc };
+  delete plain.password;
+  delete plain.salt;
+  return plain;
+}
+
+function applyProjection(doc, projection) {
+  if (!doc) return null;
+  if (!projection || typeof projection !== "string") {
+    return stripSensitiveFields(doc);
+  }
+  const fields = projection.trim().split(/\s+/).filter(Boolean);
+  const projected = { _id: doc._id };
+  for (const field of fields) {
+    if (field.startsWith("-") || field === "password" || field === "salt") {
+      continue;
+    }
+    if (Object.prototype.hasOwnProperty.call(doc, field)) {
+      projected[field] = doc[field];
+    }
+  }
+  return projected;
+}
+
+const User = {
+  async create({ fullName, email, password }) {
+    const normalizedEmail = normalizeEmail(email);
+    const cleanName = typeof fullName === "string" ? fullName.trim() : "";
+
+    if (isDbConnected()) {
+      const existing = await MongooseUser.findOne(
+        { email: normalizedEmail },
+        "_id"
+      ).lean();
+      if (existing) {
+        const err = new Error("An account with this email already exists.");
+        err.code = "DUPLICATE_EMAIL";
+        throw err;
+      }
+      const created = await MongooseUser.create({
+        fullName: cleanName,
+        email: normalizedEmail,
+        password,
+        role: "USER",
+      });
+      return stripSensitiveFields(created);
+    }
+
+    const existingMemory = memoryStore.users.find(
+      (u) => normalizeEmail(u.email) === normalizedEmail
+    );
+    if (existingMemory) {
+      const err = new Error("An account with this email already exists.");
+      err.code = "DUPLICATE_EMAIL";
+      throw err;
+    }
+
+    const { salt, hash } = hashPasswordScrypt(password);
+    const doc = {
+      _id: generateId(),
+      fullName: cleanName,
+      email: normalizedEmail,
+      password: hash,
+      salt,
+      profileImageURL: "/images/default.png",
+      role: "USER",
+      isEditorialAccount: false,
+      bookmarks: [],
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    memoryStore.users.push(doc);
+    return stripSensitiveFields(doc);
+  },
+  async findOrCreateEditorialAccount({ fullName, email, profileImageURL }) {
+    const normalizedEmail = normalizeEmail(email);
+    const cleanName = typeof fullName === "string" ? fullName.trim() : "Blogify Editorial";
+    const avatar =
+      typeof profileImageURL === "string" && profileImageURL.trim()
+        ? profileImageURL.trim()
+        : "/images/editorial/blogify-editorial-mark.svg";
+
+    if (isDbConnected()) {
+      let existing = await MongooseUser.findOne({ email: normalizedEmail });
+      if (existing) {
+        let changed = false;
+        if (!existing.isEditorialAccount) {
+          existing.isEditorialAccount = true;
+          changed = true;
+        }
+        if (existing.profileImageURL !== avatar) {
+          existing.profileImageURL = avatar;
+          changed = true;
+        }
+        if (changed) {
+          await existing.save();
+        }
+        return stripSensitiveFields(existing);
+      }
+      const created = await MongooseUser.create({
+        fullName: cleanName,
+        email: normalizedEmail,
+        password: randomBytes(32).toString("hex"),
+        profileImageURL: avatar,
+        role: "USER",
+        isEditorialAccount: true,
+      });
+      return stripSensitiveFields(created);
+    }
+
+    const existingMemory = memoryStore.users.find(
+      (u) => normalizeEmail(u.email) === normalizedEmail
+    );
+    if (existingMemory) {
+      existingMemory.isEditorialAccount = true;
+      existingMemory.profileImageURL = avatar;
+      return stripSensitiveFields(existingMemory);
+    }
+
+    const { salt, hash } = hashPasswordScrypt(randomBytes(32).toString("hex"));
+    const doc = {
+      _id: generateId(),
+      fullName: cleanName,
+      email: normalizedEmail,
+      password: hash,
+      salt,
+      profileImageURL: avatar,
+      role: "USER",
+      isEditorialAccount: true,
+      bookmarks: [],
+      createdAt: new Date("2026-01-15T09:00:00Z"),
+      updatedAt: new Date("2026-01-15T09:00:00Z"),
+    };
+    memoryStore.users.push(doc);
+    return stripSensitiveFields(doc);
+  },
+  async findOne(query) {
+    if (isDbConnected()) {
+      return MongooseUser.findOne(query, "-password -salt");
+    }
+    const found =
+      memoryStore.users.find((u) =>
+        Object.entries(query).every(([k, v]) => u[k] === v)
+      ) || null;
+    return stripSensitiveFields(found);
+  },
+  async findById(id, projection) {
+    if (typeof id !== "string" && !mongoose.isValidObjectId(id)) {
+      return null;
+    }
+    if (isDbConnected()) {
+      if (!mongoose.isValidObjectId(id)) return null;
+      const safeProjection =
+        typeof projection === "string" && projection.trim()
+          ? projection
+          : "-password -salt";
+      return MongooseUser.findById(id, safeProjection);
+    }
+    const found =
+      memoryStore.users.find((u) => String(u._id) === String(id)) || null;
+    return applyProjection(found, projection);
+  },
+  async findByIdAndUpdate(id, updates) {
+    const safeUpdates = {};
+    if (typeof updates.fullName === "string") {
+      safeUpdates.fullName = updates.fullName.trim();
+    }
+    if (typeof updates.profileImageURL === "string") {
+      safeUpdates.profileImageURL = updates.profileImageURL;
+    }
+
+    if (isDbConnected()) {
+      if (!mongoose.isValidObjectId(id)) return null;
+      return MongooseUser.findByIdAndUpdate(id, safeUpdates, {
+        new: true,
+        runValidators: true,
+        select: "-password -salt",
+      });
+    }
+    const found = memoryStore.users.find((u) => String(u._id) === String(id));
+    if (!found) return null;
+    Object.assign(found, safeUpdates, { updatedAt: new Date() });
+    return stripSensitiveFields(found);
+  },
+  async findIdsByNameRegex(regex) {
+    if (!(regex instanceof RegExp)) return [];
+    if (isDbConnected()) {
+      const docs = await MongooseUser.find({ fullName: regex }, "_id").lean();
+      return docs.map((d) => d._id);
+    }
+    return memoryStore.users
+      .filter((u) => typeof u.fullName === "string" && regex.test(u.fullName))
+      .map((u) => u._id);
+  },
+  async getBookmarkIds(userId) {
+    if (!userId) return [];
+    if (isDbConnected()) {
+      if (!mongoose.isValidObjectId(userId)) return [];
+      const doc = await MongooseUser.findById(userId, "bookmarks").lean();
+      return Array.isArray(doc && doc.bookmarks)
+        ? doc.bookmarks.map((id) => String(id))
+        : [];
+    }
+    const found = memoryStore.users.find(
+      (u) => String(u._id) === String(userId)
+    );
+    return Array.isArray(found && found.bookmarks)
+      ? found.bookmarks.map((id) => String(id))
+      : [];
+  },
+  async toggleBookmark(userId, blogId, action = "toggle") {
+    if (!userId || !blogId) return null;
+    const targetBlogId = String(blogId);
+
+    if (isDbConnected()) {
+      if (
+        !mongoose.isValidObjectId(userId) ||
+        !mongoose.isValidObjectId(targetBlogId)
+      ) {
+        return null;
+      }
+      const existing = await MongooseUser.findById(userId, "bookmarks").lean();
+      if (!existing) return null;
+
+      const currentBookmarks = Array.isArray(existing.bookmarks)
+        ? existing.bookmarks.map((id) => String(id))
+        : [];
+      const currentlyBookmarked = currentBookmarks.includes(targetBlogId);
+      const shouldBookmark =
+        action === "add"
+          ? true
+          : action === "remove"
+            ? false
+            : !currentlyBookmarked;
+
+      const updateOp = shouldBookmark
+        ? { $addToSet: { bookmarks: targetBlogId } }
+        : { $pull: { bookmarks: targetBlogId } };
+
+      const updated = await MongooseUser.findByIdAndUpdate(userId, updateOp, {
+        new: true,
+        select: "bookmarks",
+      }).lean();
+
+      const updatedList = Array.isArray(updated && updated.bookmarks)
+        ? updated.bookmarks
+        : [];
+      return {
+        bookmarked: shouldBookmark,
+        bookmarkCount: updatedList.length,
+      };
+    }
+
+    const found = memoryStore.users.find(
+      (u) => String(u._id) === String(userId)
+    );
+    if (!found) return null;
+
+    const unique = Array.from(
+      new Set(
+        (Array.isArray(found.bookmarks) ? found.bookmarks : []).map((id) =>
+          String(id)
+        )
+      )
+    );
+    const currentlyBookmarked = unique.includes(targetBlogId);
+    const shouldBookmark =
+      action === "add"
+        ? true
+        : action === "remove"
+          ? false
+          : !currentlyBookmarked;
+
+    if (shouldBookmark) {
+      if (!currentlyBookmarked) {
+        unique.push(targetBlogId);
+      }
+    } else {
+      const idx = unique.indexOf(targetBlogId);
+      if (idx !== -1) {
+        unique.splice(idx, 1);
+      }
+    }
+
+    found.bookmarks = unique;
+    found.updatedAt = new Date();
+
+    return {
+      bookmarked: shouldBookmark,
+      bookmarkCount: unique.length,
+    };
+  },
+  async matchPasswordAndGenerateToken(email, password) {
+    return MongooseUser.matchPasswordAndGenerateToken(email, password);
+  },
+};
+
+module.exports = User;

@@ -1,0 +1,143 @@
+<%
+  const currentAvatar =
+    profileUser && profileUser.profileImageURL
+      ? profileUser.profileImageURL
+      : "/images/default.png";
+  const hasCustomAvatar = currentAvatar !== "/images/default.png";
+%>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <%- include('./partials/head') %>
+  <title>Edit Profile — Blogify</title>
+</head>
+
+<body class="editorial-page">
+  <%- include('./partials/nav') %>
+
+  <main class="editorial-main">
+    <div class="page-container page-container--narrow">
+      <div class="article-back-bar">
+        <a class="article-back-link" href="/user/dashboard">
+          <span class="article-back-link__arrow" aria-hidden="true">&larr;</span>
+          Back to dashboard
+        </a>
+      </div>
+
+      <header class="section-header">
+        <span class="section-kicker">Account Settings</span>
+        <h1 class="section-heading">Edit Profile</h1>
+        <p class="section-subtitle">
+          Update how your name and photo appear across your stories and author profile.
+        </p>
+      </header>
+
+      <% if (locals.success) { %>
+        <div class="profile-alert-stack">
+          <div class="editorial-alert editorial-alert--success" role="status">
+            <span class="editorial-alert__label">Saved:</span>
+            <span><%= locals.success %></span>
+          </div>
+        </div>
+      <% } %>
+
+      <form
+        class="profile-edit-card"
+        action="/user/profile/edit"
+        method="post"
+        enctype="multipart/form-data"
+        data-profile-form
+        novalidate
+      >
+        <div class="profile-edit-avatar">
+          <img
+            class="profile-edit-avatar__img"
+            src="<%= currentAvatar %>"
+            alt="<%= profileUser.fullName %>"
+            width="88"
+            height="88"
+            data-avatar-image
+            data-profile-avatar-preview
+            data-original-src="<%= currentAvatar %>"
+          >
+
+          <div class="profile-edit-avatar__controls">
+            <label for="profileImage" class="editorial-label">Profile Photo</label>
+            <input
+              type="file"
+              id="profileImage"
+              name="profileImage"
+              class="form-control"
+              accept="image/jpeg,image/png,image/webp,image/gif"
+              aria-describedby="profileImageHint profileImageError"
+            >
+            <p id="profileImageHint" class="editorial-help" data-profile-file-hint>
+              JPG, PNG, WebP, or GIF up to 8 MB.
+            </p>
+            <p
+              id="profileImageError"
+              class="studio-field__error"
+              role="alert"
+              data-profile-file-error
+              hidden
+            ></p>
+
+            <% if (hasCustomAvatar) { %>
+              <label class="profile-checkbox" for="removeProfileImage">
+                <input
+                  type="checkbox"
+                  id="removeProfileImage"
+                  name="removeProfileImage"
+                  value="1"
+                >
+                <span>Reset to default profile photo</span>
+              </label>
+            <% } %>
+          </div>
+        </div>
+
+        <div class="editorial-form-group">
+          <label for="fullName" class="editorial-label">Full Name</label>
+          <input
+            type="text"
+            id="fullName"
+            name="fullName"
+            class="editorial-input"
+            value="<%= profileUser.fullName %>"
+            maxlength="100"
+            autocomplete="name"
+            aria-describedby="fullNameHint fullNameError"
+            required
+          >
+          <p id="fullNameHint" class="editorial-help">
+            Displayed as your public byline on published stories and comments.
+          </p>
+          <p
+            id="fullNameError"
+            class="studio-field__error"
+            role="alert"
+            data-profile-name-error
+            hidden
+          ></p>
+        </div>
+
+        <div class="profile-edit-actions">
+          <a
+            class="btn-editorial btn-editorial-secondary"
+            href="/user/profile/<%= profileUser._id %>"
+          >View Public Profile</a>
+          <button
+            type="submit"
+            class="btn-editorial btn-editorial-primary"
+            data-profile-submit
+          >Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </main>
+
+  <%- include('./partials/footer') %>
+  <%- include('./partials/script') %>
+  <script src="/js/profile.js" defer></script>
+</body>
+</html>

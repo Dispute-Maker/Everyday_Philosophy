@@ -1,0 +1,407 @@
+<% const activePath = typeof currentPath === "string" ? currentPath : ""; %>
+<% const navSearchQuery = typeof searchQuery === "string" ? searchQuery : ""; %>
+<header class="site-header">
+  <div class="site-header__inner">
+    <a class="site-brand" href="/" aria-label="Blogify home">Blogify<span class="site-brand__dot" aria-hidden="true">.</span></a>
+
+    <nav class="site-nav" aria-label="Primary navigation">
+      <a
+        class="site-nav__link <%= activePath === '/' ? 'is-active' : '' %>"
+        href="/"
+        <%- activePath === '/' ? 'aria-current="page"' : '' %>
+      >Home</a>
+
+      <a
+        class="site-nav__link <%= (activePath === '/topics' || activePath.startsWith('/topic/')) ? 'is-active' : '' %>"
+        href="/topics"
+        <%- (activePath === '/topics' || activePath.startsWith('/topic/')) ? 'aria-current="page"' : '' %>
+      >Explore</a>
+
+      <% if (locals.user) { %>
+        <a
+          class="site-nav__link <%= activePath.startsWith('/blog/add-new') ? 'is-active' : '' %>"
+          href="/blog/add-new"
+          <%- activePath.startsWith('/blog/add-new') ? 'aria-current="page"' : '' %>
+        >Write</a>
+      <% } else { %>
+        <a
+          class="site-nav__link <%= activePath === '/user/signin' ? 'is-active' : '' %>"
+          href="/user/signin"
+          <%- activePath === '/user/signin' ? 'aria-current="page"' : '' %>
+        >Sign in</a>
+      <% } %>
+    </nav>
+
+    <div class="site-header__actions">
+      <form
+        class="nav-search"
+        action="/search"
+        method="get"
+        role="search"
+        aria-label="Search stories"
+      >
+        <label for="nav-search-input" class="sr-only">Search stories</label>
+        <input
+          type="search"
+          id="nav-search-input"
+          name="q"
+          class="nav-search__input"
+          value="<%= navSearchQuery %>"
+          placeholder="Search stories..."
+          maxlength="100"
+          autocomplete="off"
+        >
+        <button
+          type="submit"
+          class="nav-search__submit"
+          aria-label="Submit search"
+        >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="11" cy="11" r="8"></circle>
+            <path d="m21 21-4.3-4.3"></path>
+          </svg>
+        </button>
+      </form>
+
+      <a
+        class="nav-search-mobile-link"
+        href="/search"
+        aria-label="Search stories"
+      >
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="11" cy="11" r="8"></circle>
+          <path d="m21 21-4.3-4.3"></path>
+        </svg>
+      </a>
+
+      <button
+        type="button"
+        class="theme-toggle"
+        data-theme-toggle
+        aria-label="Switch color theme"
+        aria-pressed="false"
+      >
+        <svg
+          class="theme-toggle__icon theme-toggle__icon--sun"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.75"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M12 2v2"></path>
+          <path d="M12 20v2"></path>
+          <path d="m4.93 4.93 1.41 1.41"></path>
+          <path d="m17.66 17.66 1.41 1.41"></path>
+          <path d="M2 12h2"></path>
+          <path d="M20 12h2"></path>
+          <path d="m6.34 17.66-1.41 1.41"></path>
+          <path d="m19.07 4.93-1.41 1.41"></path>
+        </svg>
+        <svg
+          class="theme-toggle__icon theme-toggle__icon--moon"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.75"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+        </svg>
+      </button>
+
+      <div class="site-header__desktop-auth">
+        <% if (locals.user) { %>
+          <div class="account-menu" data-account-menu>
+            <button
+              type="button"
+              class="account-menu__trigger"
+              data-account-trigger
+              aria-haspopup="menu"
+              aria-expanded="false"
+              aria-controls="account-menu-dropdown"
+            >
+              <span class="account-menu__name"><%= locals.user.fullName %></span>
+              <svg
+                class="account-menu__chevron"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 9 6 6 6-6"></path>
+              </svg>
+            </button>
+
+            <div
+              id="account-menu-dropdown"
+              class="account-menu__dropdown"
+              role="menu"
+              data-account-dropdown
+              hidden
+            >
+              <div class="account-menu__meta">
+                <span class="account-menu__meta-name"><%= locals.user.fullName %></span>
+                <% if (locals.user.email) { %>
+                  <span class="account-menu__meta-email"><%= locals.user.email %></span>
+                <% } %>
+              </div>
+              <a class="account-menu__item" href="/user/dashboard" role="menuitem">Dashboard</a>
+              <a class="account-menu__item" href="/user/bookmarks" role="menuitem">Bookmarks</a>
+              <a class="account-menu__item" href="/user/profile/<%= locals.user._id %>" role="menuitem">Public Profile</a>
+              <a class="account-menu__item" href="/user/profile/edit" role="menuitem">Edit Profile</a>
+              <a class="account-menu__item" href="/user/logout" role="menuitem">Logout</a>
+            </div>
+          </div>
+        <% } else { %>
+          <a
+            class="btn-editorial btn-editorial-primary"
+            href="/user/signup"
+            <%- activePath === '/user/signup' ? 'aria-current="page"' : '' %>
+          >Create Account</a>
+        <% } %>
+      </div>
+
+      <button
+        type="button"
+        class="nav-menu-trigger"
+        data-nav-open
+        aria-label="Open navigation menu"
+        aria-expanded="false"
+        aria-controls="mobile-nav-drawer"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.75"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <line x1="4" y1="7" x2="20" y2="7"></line>
+          <line x1="4" y1="12" x2="20" y2="12"></line>
+          <line x1="4" y1="17" x2="20" y2="17"></line>
+        </svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<div class="nav-drawer-backdrop" data-nav-backdrop hidden></div>
+
+<aside
+  id="mobile-nav-drawer"
+  class="nav-drawer"
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="mobile-nav-title"
+  hidden
+>
+  <div class="nav-drawer__header">
+    <h2 class="nav-drawer__title" id="mobile-nav-title">Blogify</h2>
+    <button
+      type="button"
+      class="nav-drawer__close"
+      data-nav-close
+      aria-label="Close navigation menu"
+    >
+      <svg
+        width="20"
+        height="20"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.75"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M18 6 6 18"></path>
+        <path d="m6 6 12 12"></path>
+      </svg>
+    </button>
+  </div>
+
+  <div class="nav-drawer__body">
+    <form
+      class="nav-drawer__search"
+      action="/search"
+      method="get"
+      role="search"
+      aria-label="Search stories"
+    >
+      <label for="mobile-nav-search-input" class="sr-only">Search stories</label>
+      <input
+        type="search"
+        id="mobile-nav-search-input"
+        name="q"
+        class="nav-drawer__search-input"
+        value="<%= navSearchQuery %>"
+        placeholder="Search stories..."
+        maxlength="100"
+        autocomplete="off"
+      >
+      <button type="submit" class="nav-drawer__search-btn" aria-label="Submit search">
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="11" cy="11" r="8"></circle>
+          <path d="m21 21-4.3-4.3"></path>
+        </svg>
+      </button>
+    </form>
+
+    <nav class="nav-drawer__links" aria-label="Mobile navigation">
+      <a
+        class="nav-drawer__link <%= activePath === '/' ? 'is-active' : '' %>"
+        href="/"
+        <%- activePath === '/' ? 'aria-current="page"' : '' %>
+      >Home</a>
+
+      <a
+        class="nav-drawer__link <%= (activePath === '/topics' || activePath.startsWith('/topic/')) ? 'is-active' : '' %>"
+        href="/topics"
+        <%- (activePath === '/topics' || activePath.startsWith('/topic/')) ? 'aria-current="page"' : '' %>
+      >Explore</a>
+
+      <% if (locals.user) { %>
+        <a
+          class="nav-drawer__link <%= activePath.startsWith('/blog/add-new') ? 'is-active' : '' %>"
+          href="/blog/add-new"
+          <%- activePath.startsWith('/blog/add-new') ? 'aria-current="page"' : '' %>
+        >Write</a>
+        <a
+          class="nav-drawer__link <%= activePath === '/user/dashboard' ? 'is-active' : '' %>"
+          href="/user/dashboard"
+          <%- activePath === '/user/dashboard' ? 'aria-current="page"' : '' %>
+        >Dashboard</a>
+        <a
+          class="nav-drawer__link <%= activePath === '/user/bookmarks' ? 'is-active' : '' %>"
+          href="/user/bookmarks"
+          <%- activePath === '/user/bookmarks' ? 'aria-current="page"' : '' %>
+        >Bookmarks</a>
+        <a
+          class="nav-drawer__link <%= activePath === '/user/profile/' + locals.user._id ? 'is-active' : '' %>"
+          href="/user/profile/<%= locals.user._id %>"
+          <%- activePath === '/user/profile/' + locals.user._id ? 'aria-current="page"' : '' %>
+        >Public Profile</a>
+        <a
+          class="nav-drawer__link <%= activePath === '/user/profile/edit' ? 'is-active' : '' %>"
+          href="/user/profile/edit"
+          <%- activePath === '/user/profile/edit' ? 'aria-current="page"' : '' %>
+        >Edit Profile</a>
+        <a class="nav-drawer__link" href="/user/logout">Logout</a>
+      <% } else { %>
+        <a
+          class="nav-drawer__link <%= activePath === '/user/signin' ? 'is-active' : '' %>"
+          href="/user/signin"
+          <%- activePath === '/user/signin' ? 'aria-current="page"' : '' %>
+        >Sign in</a>
+        <a
+          class="nav-drawer__link <%= activePath === '/user/signup' ? 'is-active' : '' %>"
+          href="/user/signup"
+          <%- activePath === '/user/signup' ? 'aria-current="page"' : '' %>
+        >Create Account</a>
+      <% } %>
+    </nav>
+
+    <div class="nav-drawer__footer">
+      <% if (locals.user) { %>
+        <div class="nav-drawer__user">
+          <span class="nav-drawer__user-name"><%= locals.user.fullName %></span>
+          <% if (locals.user.email) { %>
+            <span class="nav-drawer__user-email"><%= locals.user.email %></span>
+          <% } %>
+        </div>
+      <% } %>
+
+      <button
+        type="button"
+        class="theme-toggle nav-drawer__theme-btn"
+        data-theme-toggle
+        aria-label="Switch color theme"
+        aria-pressed="false"
+      >
+        <svg
+          class="theme-toggle__icon theme-toggle__icon--sun"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.75"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M12 2v2"></path>
+          <path d="M12 20v2"></path>
+          <path d="m4.93 4.93 1.41 1.41"></path>
+          <path d="m17.66 17.66 1.41 1.41"></path>
+          <path d="M2 12h2"></path>
+          <path d="M20 12h2"></path>
+          <path d="m6.34 17.66-1.41 1.41"></path>
+          <path d="m19.07 4.93-1.41 1.41"></path>
+        </svg>
+        <svg
+          class="theme-toggle__icon theme-toggle__icon--moon"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.75"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+        </svg>
+        <span data-theme-label>Dark mode</span>
+      </button>
+    </div>
+  </div>
+</aside>
+
+<% if (locals.error) { %>
+  <div class="page-container editorial-alert-banner">
+    <div class="editorial-alert editorial-alert--danger" role="alert">
+      <span class="editorial-alert__label">Error:</span>
+      <span><%= locals.error %></span>
+    </div>
+  </div>
+<% } %>

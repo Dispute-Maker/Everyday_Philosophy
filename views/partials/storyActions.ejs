@@ -1,0 +1,131 @@
+<%
+  const actionVariant = typeof variant === "string" ? variant : "card";
+  const storyId = story && story._id ? String(story._id) : "";
+  const likeCount = story && typeof story.likeCount === "number" ? story.likeCount : 0;
+  const isLiked = Boolean(story && story.isLiked);
+  const isBookmarked = Boolean(story && story.isBookmarked);
+  const isSignedIn = Boolean(user);
+  const removeCardOnUnbookmark = Boolean(
+    typeof removeOnUnbookmark !== "undefined" && removeOnUnbookmark
+  );
+%>
+<div
+  class="story-actions <%= actionVariant === 'article' ? 'story-actions--article' : 'story-actions--card' %>"
+  data-story-actions
+  data-story-id="<%= storyId %>"
+>
+  <% if (isSignedIn) { %>
+    <form
+      class="story-action-form"
+      action="/blog/<%= storyId %>/like"
+      method="post"
+      data-like-form
+    >
+      <button
+        type="submit"
+        class="story-action-btn story-action-btn--like <%= isLiked ? 'is-active' : '' %>"
+        aria-pressed="<%= isLiked ? 'true' : 'false' %>"
+        aria-label="<%= isLiked ? 'Unlike story' : 'Like story' %>"
+        data-like-btn
+        data-story-id="<%= storyId %>"
+      >
+        <svg
+          class="story-action-btn__icon"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"></path>
+        </svg>
+        <span class="story-action-btn__count" data-like-count><%= likeCount %></span>
+        <% if (actionVariant === "article") { %>
+          <span class="story-action-btn__label" data-like-label><%= likeCount === 1 ? "Like" : "Likes" %></span>
+        <% } %>
+      </button>
+    </form>
+
+    <form
+      class="story-action-form"
+      action="/blog/<%= storyId %>/bookmark"
+      method="post"
+      data-bookmark-form
+    >
+      <button
+        type="submit"
+        class="story-action-btn story-action-btn--bookmark <%= isBookmarked ? 'is-active' : '' %>"
+        aria-pressed="<%= isBookmarked ? 'true' : 'false' %>"
+        aria-label="<%= isBookmarked ? 'Remove bookmark' : 'Bookmark story' %>"
+        data-bookmark-btn
+        data-story-id="<%= storyId %>"
+        data-remove-on-unbookmark="<%= removeCardOnUnbookmark ? 'true' : 'false' %>"
+      >
+        <svg
+          class="story-action-btn__icon"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"></path>
+        </svg>
+        <% if (actionVariant === "article" || removeCardOnUnbookmark) { %>
+          <span class="story-action-btn__label" data-bookmark-label><%= isBookmarked ? "Saved" : "Save" %></span>
+        <% } %>
+      </button>
+    </form>
+  <% } else { %>
+    <a
+      class="story-action-btn story-action-btn--like"
+      href="/user/signin"
+      aria-label="Sign in to like this story (<%= likeCount %> <%= likeCount === 1 ? 'like' : 'likes' %>)"
+      title="Sign in to like this story"
+    >
+      <svg
+        class="story-action-btn__icon"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"></path>
+      </svg>
+      <span class="story-action-btn__count"><%= likeCount %></span>
+      <% if (actionVariant === "article") { %>
+        <span class="story-action-btn__label"><%= likeCount === 1 ? "Like" : "Likes" %></span>
+      <% } %>
+    </a>
+
+    <a
+      class="story-action-btn story-action-btn--bookmark"
+      href="/user/signin"
+      aria-label="Sign in to save this story to your bookmarks"
+      title="Sign in to bookmark this story"
+    >
+      <svg
+        class="story-action-btn__icon"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"></path>
+      </svg>
+      <% if (actionVariant === "article") { %>
+        <span class="story-action-btn__label">Save</span>
+      <% } %>
+    </a>
+  <% } %>
+</div>

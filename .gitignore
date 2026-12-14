@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# Environment & credential files
+.env
+.env.*
+!.env.example
+*.env
+!*.env.example
+atlas-credentials.env
+
+# Logs & runtime artifacts
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.DS_Store
+Thumbs.db
+
+# Local archive & temporary uploads
+blogify-zip.zip
+public/uploads/*
+!public/uploads/.gitkeep

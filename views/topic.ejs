@@ -1,0 +1,143 @@
+<%
+  const blogList = Array.isArray(blogs) ? blogs : [];
+  const relatedTopics = Array.isArray(otherTopics) ? otherTopics : [];
+  const activeSort = typeof sort === "string" && sort === "popular" ? "popular" : "latest";
+%>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <%- include('./partials/head') %>
+  <title><%= topicLabel %> — Topics — Blogify</title>
+</head>
+
+<body class="editorial-page">
+  <%- include('./partials/nav') %>
+
+  <main class="editorial-main">
+    <section class="profile-banner" aria-labelledby="topic-page-heading">
+      <div class="page-container">
+        <div class="topic-banner__back">
+          <a class="article-back-link" href="/topics">
+            <span class="article-back-link__arrow" aria-hidden="true">&larr;</span>
+            All topics
+          </a>
+        </div>
+
+        <div class="profile-banner__layout">
+          <div class="profile-banner__copy">
+            <p class="profile-banner__kicker">Topic</p>
+            <h1 class="profile-banner__title" id="topic-page-heading"><%= topicLabel %></h1>
+            <div class="profile-banner__meta">
+              <span>
+                <%= totalCount %> <%= totalCount === 1 ? "published story" : "published stories" %>
+              </span>
+              <span class="story-meta__sep" aria-hidden="true">&middot;</span>
+              <a class="author-byline__link" href="/search?topic=<%= encodeURIComponent(topicSlug) %>">Search within topic</a>
+            </div>
+          </div>
+
+          <div class="profile-banner__actions">
+            <a class="btn-editorial btn-editorial-primary" href="<%= locals.user ? '/blog/add-new' : '/user/signin' %>">Write a Story</a>
+            <a class="btn-editorial btn-editorial-secondary" href="/topics">Browse Topics</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="home-section" aria-labelledby="topic-stories-heading">
+      <div class="page-container">
+        <div class="home-section__header">
+          <div class="editorial-section-heading">
+            <p class="editorial-section-kicker"><%= activeSort === 'popular' ? 'Most Appreciated' : 'Topic Archive' %></p>
+            <h2 class="home-section__title" id="topic-stories-heading">
+              Stories in <%= topicLabel %>
+            </h2>
+          </div>
+
+          <% if (blogList.length > 0) { %>
+            <nav class="reading-room-controls" aria-label="Sort stories in <%= topicLabel %>">
+              <div class="folio-tabs">
+                <a
+                  class="folio-tabs__link <%= activeSort === 'latest' ? 'is-active' : '' %>"
+                  href="/topic/<%= encodeURIComponent(topicSlug) %>"
+                  <%- activeSort === 'latest' ? 'aria-current="page"' : '' %>
+                >Latest</a>
+                <a
+                  class="folio-tabs__link <%= activeSort === 'popular' ? 'is-active' : '' %>"
+                  href="/topic/<%= encodeURIComponent(topicSlug) %>?sort=popular"
+                  <%- activeSort === 'popular' ? 'aria-current="page"' : '' %>
+                >Popular</a>
+              </div>
+              <a class="read-more-link" href="/search?topic=<%= encodeURIComponent(topicSlug) %>">
+                Filter in search
+                <span class="read-more-link__arrow" aria-hidden="true">&rarr;</span>
+              </a>
+            </nav>
+          <% } else { %>
+            <p class="home-section__meta">
+              <%= totalCount %> <%= totalCount === 1 ? "article" : "articles" %>
+            </p>
+          <% } %>
+        </div>
+
+        <% if (blogList.length > 0) { %>
+          <div
+            class="reading-grid"
+            data-grid-layout="<%= (blogList.length === 2 || blogList.length === 4) ? 'two-up' : 'three-up' %>"
+          >
+            <% blogList.forEach((blog) => { %>
+              <%- include('./partials/storyCard', { blog: blog, user: locals.user, showAuthor: true }) %>
+            <% }) %>
+          </div>
+        <% } else { %>
+          <div class="empty-state">
+            <h3 class="empty-state__title">No stories in &ldquo;<%= topicLabel %>&rdquo; yet</h3>
+            <p class="empty-state__description">
+              No published stories use this topic or tag yet. Sign in to publish the first perspective on <%= topicLabel %>, or browse the full archive.
+            </p>
+            <div class="empty-state__actions">
+              <a class="btn-editorial btn-editorial-primary" href="<%= locals.user ? '/blog/add-new' : '/user/signin' %>">Write a Story</a>
+              <a class="btn-editorial btn-editorial-secondary" href="/">Browse All Stories</a>
+            </div>
+          </div>
+        <% } %>
+      </div>
+    </section>
+
+    <% if (relatedTopics.length > 0) { %>
+      <section class="home-section" aria-labelledby="other-topics-heading">
+        <div class="page-container">
+          <div class="home-section__header">
+            <div class="editorial-section-heading">
+              <p class="editorial-section-kicker">Subject Index</p>
+              <h2 class="home-section__title" id="other-topics-heading">More Topics</h2>
+            </div>
+            <a class="read-more-link" href="/topics">
+              All topics
+              <span class="read-more-link__arrow" aria-hidden="true">&rarr;</span>
+            </a>
+          </div>
+
+          <div class="topic-index-grid topic-index-grid--directory">
+            <% relatedTopics.forEach((item, idx) => { %>
+              <a class="topic-index-row" href="/topic/<%= encodeURIComponent(item.slug) %>">
+                <span class="topic-index-row__left">
+                  <span class="topic-index-row__num" aria-hidden="true"><%= String(idx + 1).padStart(2, "0") %></span>
+                  <span class="topic-index-row__name"><%= item.label %></span>
+                </span>
+                <span class="topic-index-row__right">
+                  <span><%= item.count %> <%= item.count === 1 ? "story" : "stories" %></span>
+                  <span class="topic-index-row__arrow" aria-hidden="true">&rarr;</span>
+                </span>
+              </a>
+            <% }) %>
+          </div>
+        </div>
+      </section>
+    <% } %>
+  </main>
+
+  <%- include('./partials/footer') %>
+  <%- include('./partials/script') %>
+</body>
+</html>
