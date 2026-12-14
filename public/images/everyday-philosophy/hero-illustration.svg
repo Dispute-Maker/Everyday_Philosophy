@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 650" role="img" aria-labelledby="title desc">
+<title id="title">A person finding their way through everyday questions</title>
+<desc id="desc">An original playful editorial illustration of a small figure climbing a winding path among oversized abstract shapes, stars, and thought bubbles.</desc>
+<defs>
+  <pattern id="grain" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="3" cy="5" r="1" fill="#29251f" opacity=".12"/><circle cx="16" cy="15" r=".8" fill="#29251f" opacity=".1"/></pattern>
+</defs>
+<path d="M80 510C35 390 94 260 190 215c97-45 145-8 215-82 71-75 176-73 236-4 61 69 34 158 57 225 22 66 7 135-61 175-68 40-167 8-253 35-86 27-257 65-304-54Z" fill="#e8c75d"/>
+<path d="M80 510C35 390 94 260 190 215c97-45 145-8 215-82 71-75 176-73 236-4 61 69 34 158 57 225 22 66 7 135-61 175-68 40-167 8-253 35-86 27-257 65-304-54Z" fill="url(#grain)"/>
+<path d="M114 517c80-99 131-60 184-127 52-66 25-132 110-159 83-27 115 36 176-2 45-28 48-78 98-85" fill="none" stroke="#29251f" stroke-width="7" stroke-linecap="round" stroke-dasharray="2 17"/>
+<path d="M140 530c41-35 77-52 119-47 41 5 56 33 96 21 40-12 52-64 96-73 43-9 65 25 102 13 37-12 42-56 87-64" fill="none" stroke="#fff8e9" stroke-width="30" stroke-linecap="round"/>
+<path d="M140 530c41-35 77-52 119-47 41 5 56 33 96 21 40-12 52-64 96-73 43-9 65 25 102 13 37-12 42-56 87-64" fill="none" stroke="#29251f" stroke-width="3" stroke-linecap="round"/>
+<circle cx="180" cy="165" r="64" fill="#e77d62" stroke="#29251f" stroke-width="4"/>
+<path d="M151 160c15-18 42-18 57 0M164 184c12 10 25 10 37 0" fill="none" stroke="#29251f" stroke-width="5" stroke-linecap="round"/>
+<path d="M480 125c-9-48 24-80 65-73 27-39 89-22 94 24 43 6 55 58 24 81-32 24-63 4-91 17-38 17-82-1-92-49Z" fill="#f8efe0" stroke="#29251f" stroke-width="4"/>
+<path d="M530 107c8-10 18-10 26 0m29 0c8-10 18-10 26 0M548 132c15 12 31 12 46 0" fill="none" stroke="#29251f" stroke-width="4" stroke-linecap="round"/>
+<path d="M365 430c-8-27 3-53 26-60 17-5 31 4 36 18 19 1 29 17 25 34-4 17-21 26-41 23l-27-4" fill="#6b8977" stroke="#29251f" stroke-width="4"/>
+<path d="M389 443c-4 25-4 45-1 63m38-61 18 52m-55-30-29 23m65-24 30 10" fill="none" stroke="#29251f" stroke-width="8" stroke-linecap="round"/>
+<circle cx="407" cy="389" r="5" fill="#29251f"/><circle cx="427" cy="388" r="5" fill="#29251f"/>
+<path d="m292 104 13-27 13 27 27 13-27 13-13 27-13-27-27-13 27-13Z" fill="#f8efe0" stroke="#29251f" stroke-width="3"/>
+<path d="m625 300 9-19 9 19 19 9-19 9-9 19-9-19-19-9 19-9Z" fill="#e77d62" stroke="#29251f" stroke-width="3"/>
+<path d="M110 320c-20-22-7-54 19-58 17-3 30 8 31 24 20 3 29 26 15 42-17 19-48 11-65-8Z" fill="#f8efe0" stroke="#29251f" stroke-width="4"/>
+<path d="M132 294c8-8 17-8 25 0m-20 16c8 6 16 6 24 0" fill="none" stroke="#29251f" stroke-width="3" stroke-linecap="round"/>
+<path d="M555 490c22-17 47-15 61 4 14 19 4 45-19 51-21 6-44-7-48-28" fill="#e77d62" stroke="#29251f" stroke-width="4"/>
+<path d="m568 510 14 13 22-27" fill="none" stroke="#29251f" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

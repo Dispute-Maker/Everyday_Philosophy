@@ -85,7 +85,7 @@
     if (blog && blog.createdBy && blog.createdBy.fullName) {
       return blog.createdBy.fullName;
     }
-    return "Blogify Writer";
+    return "Community Writer";
   }
 
   function getAuthorAvatar(blog) {
@@ -131,7 +131,7 @@
 <html lang="en">
 <head>
   <%- include('./partials/head') %>
-  <title>Blogify — The Art of Independent Reading</title>
+  <title>Everyday Philosophy — Life is full of questions</title>
 </head>
 
 <body class="home-page">
@@ -142,7 +142,7 @@
       <div class="page-container">
         <div class="publication-masthead__bar">
           <p class="publication-masthead__motto">
-            The Art of Independent Reading
+            Start with life. Discover philosophy along the way.
           </p>
           <div class="publication-masthead__meta">
             <span class="publication-masthead__olive">Open Digital Magazine</span>
@@ -154,6 +154,48 @@
         </div>
       </div>
     </div>
+
+    <section class="philosophy-hero" aria-labelledby="philosophy-hero-title">
+      <div class="page-container philosophy-hero__inner">
+        <div class="philosophy-hero__copy">
+          <p class="philosophy-eyebrow"><span></span> A little more curious, every day</p>
+          <h1 id="philosophy-hero-title">Life is full of questions.<br><em>Let's explore them.</em></h1>
+          <p class="philosophy-hero__intro">The things we overthink, the people we love, the choices we make. Everyday life is already asking philosophical questions. Let's get curious about them.</p>
+          <div class="philosophy-hero__actions">
+            <a class="philosophy-button philosophy-button--dark" href="/topics">Explore life's questions <span aria-hidden="true">↗</span></a>
+            <a class="philosophy-text-link" href="/?view=all">Read community stories <span aria-hidden="true">→</span></a>
+          </div>
+          <p class="philosophy-hero__note">No right answers required. Just room to think.</p>
+        </div>
+        <div class="philosophy-hero__art">
+          <img src="/images/everyday-philosophy/hero-illustration.svg" alt="A playful illustration of a person finding their way along a winding path of questions." fetchpriority="high">
+          <span class="philosophy-hero__art-caption">A work in progress, like all of us.</span>
+        </div>
+        <span class="philosophy-hero__scribble" aria-hidden="true">stay curious ↗</span>
+      </div>
+    </section>
+
+    <section class="philosophy-topics" aria-labelledby="philosophy-topics-title">
+      <div class="page-container">
+        <div class="philosophy-section-heading">
+          <div>
+            <p class="philosophy-eyebrow"><span></span> Start wherever you are</p>
+            <h2 id="philosophy-topics-title">What’s on your mind?</h2>
+          </div>
+          <a class="philosophy-text-link" href="/topics">Explore all topics <span aria-hidden="true">→</span></a>
+        </div>
+        <div class="philosophy-topic-grid">
+          <a class="philosophy-topic-card philosophy-topic-card--coral" href="/topic/mind-thoughts"><span class="philosophy-topic-card__number">01</span><span class="philosophy-topic-card__doodle" aria-hidden="true">〰</span><strong>Mind &amp; thoughts</strong><small>Overthinking, fear, beliefs, self-awareness</small><span class="philosophy-topic-card__arrow" aria-hidden="true">↗</span></a>
+          <a class="philosophy-topic-card philosophy-topic-card--blue" href="/topic/relationships-people"><span class="philosophy-topic-card__number">02</span><span class="philosophy-topic-card__doodle" aria-hidden="true">♡</span><strong>Relationships &amp; people</strong><small>Love, friendship, trust, expectations</small><span class="philosophy-topic-card__arrow" aria-hidden="true">↗</span></a>
+          <a class="philosophy-topic-card philosophy-topic-card--yellow" href="/topic/life-purpose"><span class="philosophy-topic-card__number">03</span><span class="philosophy-topic-card__doodle" aria-hidden="true">↝</span><strong>Life &amp; purpose</strong><small>Meaning, identity, existence, direction</small><span class="philosophy-topic-card__arrow" aria-hidden="true">↗</span></a>
+          <a class="philosophy-topic-card philosophy-topic-card--green" href="/topic/happiness-emotions"><span class="philosophy-topic-card__number">04</span><span class="philosophy-topic-card__doodle" aria-hidden="true">☼</span><strong>Happiness &amp; emotions</strong><small>Joy, sadness, satisfaction, contentment</small><span class="philosophy-topic-card__arrow" aria-hidden="true">↗</span></a>
+          <a class="philosophy-topic-card philosophy-topic-card--lavender" href="/topic/success-society"><span class="philosophy-topic-card__number">05</span><span class="philosophy-topic-card__doodle" aria-hidden="true">↗</span><strong>Success &amp; society</strong><small>Failure, ambition, comparison, pressure</small><span class="philosophy-topic-card__arrow" aria-hidden="true">↗</span></a>
+          <a class="philosophy-topic-card philosophy-topic-card--peach" href="/topic/choices-freedom"><span class="philosophy-topic-card__number">06</span><span class="philosophy-topic-card__doodle" aria-hidden="true">⑂</span><strong>Choices &amp; freedom</strong><small>Decisions, responsibility, consequences</small><span class="philosophy-topic-card__arrow" aria-hidden="true">↗</span></a>
+          <a class="philosophy-topic-card philosophy-topic-card--mint" href="/topic/self-identity"><span class="philosophy-topic-card__number">07</span><span class="philosophy-topic-card__doodle" aria-hidden="true">◉</span><strong>Self &amp; identity</strong><small>Authenticity, ego, values, personal growth</small><span class="philosophy-topic-card__arrow" aria-hidden="true">↗</span></a>
+          <a class="philosophy-topic-card philosophy-topic-card--ink" href="/topic/ideas-philosophy"><span class="philosophy-topic-card__number">08</span><span class="philosophy-topic-card__doodle" aria-hidden="true">✳</span><strong>Ideas &amp; philosophy</strong><small>Stoicism, existentialism, ethics, traditions</small><span class="philosophy-topic-card__arrow" aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+    </section>
 
     <% if (activeSort === "popular") { %>
       <section class="home-section" id="popular-stories" aria-labelledby="popular-view-heading">
@@ -297,7 +339,7 @@
                 <% } %>
                 <div class="story-media-frame__fallback" aria-hidden="true">
                   <span class="story-media-frame__monogram"><%= getMonogram(coverStory.title) %></span>
-                  <span class="story-media-frame__caption">Blogify Edition</span>
+                  <span class="story-media-frame__caption">Everyday Philosophy</span>
                 </div>
               </div>
             </a>
