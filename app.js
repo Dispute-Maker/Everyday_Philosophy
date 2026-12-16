@@ -11,7 +11,10 @@ const userRoute = require("./routes/user");
 const blogRoute = require("./routes/blog");
 const Blog = require("./models/blog");
 const User = require("./models/user");
-const { checkForAuthenticationCookie } = require("./middleware/authentication");
+const {
+  checkForAuthenticationCookie,
+  requireAuthentication,
+} = require("./middleware/authentication");
 const {
   escapeRegExp,
   normalizeSearchQuery,
@@ -23,6 +26,9 @@ const {
   expectsJsonResponse,
 } = require("./services/storyHelpers");
 const { seedEditorialContent } = require("./services/seedEditorialContent");
+const { HERO_PLATES } = require("./data/everydayPhilosophy");
+
+const PUBLISHED_FILTER = { status: { $ne: "draft" } };
 
 function formatSlugLabel(slug) {
   return String(slug || "")
@@ -41,36 +47,117 @@ app.set("trust proxy", 1);
 app.disable("x-powered-by");
 
 mongoose.set("bufferCommands", false);
-const mongoUri = process.env.MONGO_URL || process.env.MONGODB_URI;
 
+function normalizeMongoUri(raw) {
+  if (typeof raw !== "string") return "";
+  let cleaned = raw.trim();
+  if (
+    (cleaned.startsWith('"') && cleaned.endsWith('"')) ||
+    (cleaned.startsWith("'") && cleaned.endsWith("'"))
+  ) {
+    cleaned = cleaned.slice(1, -1).trim();
+  }
+  return cleaned;
+}
+
+function isMongoScheme(uri) {
+  return /^mongodb(\+srv)?:\/\//i.test(uri);
+}
+
+function isLocalMongoUri(uri) {
+  return /^mongodb:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|\?|$)/i.test(
+    uri
+  );
+}
+
+function resolveMongoConnectionConfig() {
+  const candidates = [
+    { name: "MONGO_URL", uri: normalizeMongoUri(process.env.MONGO_URL) },
+    { name: "MONGODB_URI", uri: normalizeMongoUri(process.env.MONGODB_URI) },
+    { name: "MONGO_URI", uri: normalizeMongoUri(process.env.MONGO_URI) },
+    { name: "ATLAS_URI", uri: normalizeMongoUri(process.env.ATLAS_URI) },
+    { name: "DATABASE_URL", uri: normalizeMongoUri(process.env.DATABASE_URL) },
+  ].filter((entry) => entry.uri && isMongoScheme(entry.uri));
+
+  // Prefer remote MongoDB Atlas URIs ahead of local 127.0.0.1 / localhost URIs
+  const remoteEntry = candidates.find(
+    (entry) => /^mongodb\+srv:\/\//i.test(entry.uri) || !isLocalMongoUri(entry.uri)
+  );
+  if (remoteEntry) {
+    return { ...remoteEntry, isLocal: false };
+  }
+  if (candidates.length > 0) {
+    return { ...candidates[0], isLocal: true };
+  }
+  return null;
+}
+
+const mongoConfig = resolveMongoConnectionConfig();
 const SHOULD_AUTO_SEED = process.env.SKIP_EDITORIAL_SEED !== "true";
+
+function buildAtlasConnectOptions(isLocal) {
+  const options = {
+    serverSelectionTimeoutMS: isLocal ? 2000 : 10000,
+    maxPoolSize: 10,
+  };
+  if (typeof process.env.MONGO_DB_NAME === "string" && process.env.MONGO_DB_NAME.trim()) {
+    options.dbName = process.env.MONGO_DB_NAME.trim();
+  }
+  return options;
+}
 
 function runStartupSeed() {
   if (!SHOULD_AUTO_SEED) return;
   seedEditorialContent({ quiet: false }).catch((err) => {
-    console.warn("[Blogify Seed] Startup seed skipped:", err.message || err);
+    console.warn("[Everyday Philosophy Seed] Startup seed skipped:", err.message || err);
   });
 }
 
-if (mongoUri) {
+let hasEstablishedDbConnection = false;
+
+mongoose.connection.on("error", (err) => {
+  // Initial connect failures are handled cleanly by the connect().catch() handler below
+  if (!hasEstablishedDbConnection) return;
+  console.warn(
+    "[MongoDB Atlas] Runtime connection issue:",
+    err && err.message ? err.message : "Unknown issue"
+  );
+});
+
+mongoose.connection.on("disconnected", () => {
+  if (hasEstablishedDbConnection) {
+    console.warn("[MongoDB Atlas] Disconnected from cluster.");
+  }
+});
+
+if (mongoConfig) {
   mongoose
-    .connect(mongoUri, { serverSelectionTimeoutMS: 5000 })
+    .connect(mongoConfig.uri, buildAtlasConnectOptions(mongoConfig.isLocal))
     .then(() => {
-      console.log("MongoDB Connected");
+      hasEstablishedDbConnection = true;
+      const dbName = mongoose.connection.name || "default";
+      const label = mongoConfig.isLocal ? "MongoDB (local)" : "MongoDB Atlas";
+      console.log(`${label} Connected via ${mongoConfig.name} (db: ${dbName})`);
       runStartupSeed();
     })
-    .catch((err) => {
+    .catch(async (err) => {
+      await mongoose.disconnect().catch(() => {});
       if (IS_PRODUCTION) {
         console.error(
-          "FATAL: Failed to connect to MongoDB in production:",
+          "FATAL: Failed to connect to MongoDB Atlas in production:",
           err.message
         );
         process.exit(1);
       }
-      console.warn(
-        "MongoDB not connected — using in-memory fallback:",
-        err.message
-      );
+      if (mongoConfig.isLocal) {
+        console.log(
+          `[Everyday Philosophy] ${mongoConfig.name} points to localhost (no local MongoDB running) — using in-memory fallback. Set ${mongoConfig.name} to a MongoDB Atlas mongodb+srv:// URI for cloud persistence.`
+        );
+      } else {
+        console.log(
+          `[Everyday Philosophy] Could not reach MongoDB Atlas via ${mongoConfig.name} (${err.message}) — using in-memory fallback.`
+        );
+      }
       runStartupSeed();
     });
 } else if (IS_PRODUCTION) {
@@ -79,8 +166,8 @@ if (mongoUri) {
   );
   process.exit(1);
 } else {
-  console.warn(
-    "MONGO_URL not set — running with in-memory fallback (data is ephemeral)"
+  console.log(
+    "[Everyday Philosophy] MONGO_URL not set — running with in-memory fallback (data is ephemeral)."
   );
   runStartupSeed();
 }
@@ -97,6 +184,20 @@ app.use((req, res, next) => {
     "camera=(), microphone=(), geolocation=()"
   );
   res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+  res.setHeader(
+    "Content-Security-Policy",
+    [
+      "default-src 'self'",
+      "script-src 'self' https://cdn.jsdelivr.net",
+      "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com",
+      "font-src 'self' https://fonts.gstatic.com",
+      "img-src 'self' data: blob: https:",
+      "connect-src 'self'",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+    ].join("; ")
+  );
   if (IS_PRODUCTION && (req.secure || req.headers["x-forwarded-proto"] === "https")) {
     res.setHeader(
       "Strict-Transport-Security",
@@ -139,43 +240,89 @@ app.use((req, res, next) => {
 
 app.get("/", async (req, res, next) => {
   try {
-    const sort = req.query.sort === "popular" ? "popular" : "latest";
-    const showAllLatest = req.query.view === "all";
-    const [allBlogs, bookmarkIds] = await Promise.all([
-      Blog.find({})
-        .sort({ createdAt: -1 })
-        .populate("createdBy", "fullName profileImageURL isEditorialAccount"),
-      req.user ? User.getBookmarkIds(req.user._id) : Promise.resolve([]),
-    ]);
-
-    const decoratedBlogs = decorateStories(
-      allBlogs,
-      req.user ? req.user._id : null,
-      bookmarkIds
-    );
-    const popularBlogs = sortByPopularity(decoratedBlogs).filter(
-      (story) => story.likeCount > 0
-    );
-    const topicDirectory = extractTopicDirectory(decoratedBlogs);
-    const featuredAuthors = extractAuthorDirectory(decoratedBlogs, 6);
-
+    const allBlogs = await Blog.find(PUBLISHED_FILTER).sort({ createdAt: -1 });
     return res.render("home", {
       user: req.user || null,
-      blogs: decoratedBlogs,
-      popularBlogs,
-      topicDirectory,
-      featuredAuthors,
-      sort,
-      showAllLatest,
+      heroPlates: HERO_PLATES,
+      totalStories: allBlogs.length,
     });
   } catch (err) {
     return next(err);
   }
 });
 
+async function renderExplorePage(req, res, next) {
+  try {
+    const sort = req.query.sort === "popular" ? "popular" : "latest";
+    const showAllLatest = req.query.view === "all";
+    const activeTopicSlug = slugifyTopic(
+      typeof req.query.topic === "string" ? req.query.topic : ""
+    );
+
+    const [allPublishedBlogs, topicMatchingBlogs, bookmarkIds] = await Promise.all([
+      Blog.find(PUBLISHED_FILTER)
+        .sort({ createdAt: -1 })
+        .populate("createdBy", "fullName bio profileImageURL isEditorialAccount"),
+      activeTopicSlug ? Blog.findByTopicSlug(activeTopicSlug) : Promise.resolve(null),
+      req.user ? User.getBookmarkIds(req.user._id) : Promise.resolve([]),
+    ]);
+
+    const topicDirectory = extractTopicDirectory(allPublishedBlogs);
+    const activeTopicEntry = activeTopicSlug
+      ? topicDirectory.find((t) => t.slug === activeTopicSlug)
+      : null;
+    const activeTopicLabel = activeTopicEntry
+      ? activeTopicEntry.label
+      : activeTopicSlug
+        ? formatSlugLabel(activeTopicSlug)
+        : "";
+
+    const sourceBlogs = activeTopicSlug ? topicMatchingBlogs || [] : allPublishedBlogs;
+    const currentUserId = req.user ? req.user._id : null;
+    const decoratedBlogs = decorateStories(
+      sourceBlogs,
+      currentUserId,
+      bookmarkIds
+    );
+    const allDecoratedBlogs = activeTopicSlug
+      ? decorateStories(allPublishedBlogs, currentUserId, bookmarkIds)
+      : decoratedBlogs;
+
+    const popularBlogs = sortByPopularity(decoratedBlogs).filter(
+      (story) => story.likeCount > 0
+    );
+    const featuredAuthors = extractAuthorDirectory(allDecoratedBlogs, 6);
+
+    return res.render("stories", {
+      user: req.user || null,
+      blogs: decoratedBlogs,
+      popularBlogs,
+      featuredAuthors,
+      topicDirectory,
+      activeTopicSlug,
+      activeTopicLabel,
+      sort,
+      showAllLatest,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+app.get("/explore", renderExplorePage);
+app.get("/stories", renderExplorePage);
+
+app.get("/thinkers", (req, res) => {
+  return res.redirect("/explore");
+});
+
+app.get("/my-writings", requireAuthentication, (req, res) => {
+  return res.redirect("/user/dashboard");
+});
+
 app.get("/topics", async (req, res, next) => {
   try {
-    const allBlogs = await Blog.find({}).sort({ createdAt: -1 });
+    const allBlogs = await Blog.find(PUBLISHED_FILTER).sort({ createdAt: -1 });
     const topicDirectory = extractTopicDirectory(allBlogs);
 
     return res.render("topics", {
@@ -192,13 +339,13 @@ app.get("/topic/:slug", async (req, res, next) => {
   try {
     const slug = slugifyTopic(req.params.slug);
     if (!slug) {
-      return res.redirect("/topics");
+      return res.redirect("/explore");
     }
 
     const sort = req.query.sort === "popular" ? "popular" : "latest";
     const [matchingBlogs, allBlogs, bookmarkIds] = await Promise.all([
       Blog.findByTopicSlug(slug),
-      Blog.find({}).sort({ createdAt: -1 }),
+      Blog.find(PUBLISHED_FILTER).sort({ createdAt: -1 }),
       req.user ? User.getBookmarkIds(req.user._id) : Promise.resolve([]),
     ]);
 
@@ -241,7 +388,9 @@ app.get("/search", async (req, res, next) => {
     );
     res.locals.searchQuery = query;
 
-    const allBlogsForTopics = await Blog.find({}).sort({ createdAt: -1 });
+    const allBlogsForTopics = await Blog.find(PUBLISHED_FILTER).sort({
+      createdAt: -1,
+    });
     const topicDirectory = extractTopicDirectory(allBlogsForTopics);
     const activeTopicEntry = activeTopicSlug
       ? topicDirectory.find((t) => t.slug === activeTopicSlug)
@@ -343,7 +492,7 @@ app.use((err, req, res, next) => {
       err.name === "MongoNetworkError" ||
       (err.message && err.message.includes("buffering timed out")))
   ) {
-    console.warn("[Blogify] Database unavailable:", err.message);
+    console.warn("[Everyday Philosophy] Database unavailable:", err.message);
     if (expectsJsonResponse(req) || req.method !== "GET") {
       return res
         .status(503)
@@ -351,18 +500,14 @@ app.use((err, req, res, next) => {
     }
     return res.status(503).render("home", {
       user: req.user || null,
-      blogs: [],
-      popularBlogs: [],
-      topicDirectory: [],
-      featuredAuthors: [],
-      sort: "latest",
-      showAllLatest: false,
+      heroPlates: HERO_PLATES,
+      totalStories: 0,
       error: "Service is temporarily unavailable. Please try again shortly.",
     });
   }
 
   if (IS_PRODUCTION) {
-    console.error("[Blogify] Unhandled error:", err && err.message ? err.message : err);
+    console.error("[Everyday Philosophy] Unhandled error:", err && err.message ? err.message : err);
   } else {
     console.error(err);
   }

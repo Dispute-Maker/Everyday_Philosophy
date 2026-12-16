@@ -56,7 +56,7 @@
       const match = title.trim().match(/[A-Za-z0-9]/);
       if (match) return match[0].toUpperCase();
     }
-    return "B";
+    return "E";
   }
 
   const memberSince = formatMemberSince(author && author.createdAt);
@@ -65,7 +65,7 @@
 <html lang="en">
 <head>
   <%- include('./partials/head') %>
-  <title><%= author.fullName %> — Blogify</title>
+  <title><%= author.fullName %> — Everyday Philosophy</title>
 </head>
 
 <body class="editorial-page">
@@ -86,19 +86,21 @@
             >
             <div class="profile-banner__copy">
               <p class="profile-banner__kicker">
-                <%= author && author.isEditorialAccount ? "Editorial Publisher" : "Author Profile" %>
+                <%= author && author.isEditorialAccount ? "Editorial Desk" : "Writer Profile" %>
               </p>
               <h1 class="profile-banner__title" id="author-profile-heading">
                 <%= author.fullName %>
               </h1>
-              <% if (author && author.isEditorialAccount) { %>
+              <% if (author && typeof author.bio === "string" && author.bio.trim()) { %>
+                <p class="author-bio"><%= author.bio.trim() %></p>
+              <% } else if (author && author.isEditorialAccount) { %>
                 <p class="profile-banner__description">
-                  Curated starter essays published by the Blogify editorial desk alongside independent community writers.
+                  Thoughts on life, written by people living it. Curated reflections alongside independent community writers.
                 </p>
               <% } %>
               <div class="profile-banner__meta">
                 <span>
-                  <%= blogList.length %> <%= blogList.length === 1 ? "published story" : "published stories" %>
+                  <%= blogList.length %> <%= blogList.length === 1 ? "published writing" : "published writings" %>
                 </span>
                 <% if (memberSince) { %>
                   <span class="story-meta__sep" aria-hidden="true">&middot;</span>
@@ -111,9 +113,9 @@
           <div class="profile-banner__actions">
             <% if (isOwner) { %>
               <a class="btn-editorial btn-editorial-primary" href="/user/profile/edit">Edit Profile</a>
-              <a class="btn-editorial btn-editorial-secondary" href="/user/dashboard">Dashboard</a>
+              <a class="btn-editorial btn-editorial-secondary" href="/user/dashboard">My Writings</a>
             <% } else { %>
-              <a class="btn-editorial btn-editorial-secondary" href="/">All Stories</a>
+              <a class="btn-editorial btn-editorial-secondary" href="/explore">Explore</a>
             <% } %>
           </div>
         </div>
@@ -130,7 +132,7 @@
             </h2>
           </div>
           <p class="home-section__meta">
-            <%= blogList.length %> <%= blogList.length === 1 ? "article" : "articles" %>
+            <%= blogList.length %> <%= blogList.length === 1 ? "piece" : "pieces" %>
           </p>
         </div>
 
@@ -145,15 +147,15 @@
           </div>
         <% } else { %>
           <div class="empty-state">
-            <h3 class="empty-state__title">No published stories yet</h3>
+            <h3 class="empty-state__title">No published writings yet</h3>
             <p class="empty-state__description">
-              <%= author.fullName %> has not published any stories on Blogify yet.
+              <%= author.fullName %> has not published any writings on Everyday Philosophy yet.
             </p>
             <div class="empty-state__actions">
               <% if (isOwner) { %>
-                <a class="btn-editorial btn-editorial-primary" href="/blog/add-new">Write a Story</a>
+                <a class="btn-editorial btn-editorial-primary" href="/blog/add-new">Write</a>
               <% } else { %>
-                <a class="btn-editorial btn-editorial-secondary" href="/">Explore All Stories</a>
+                <a class="btn-editorial btn-editorial-secondary" href="/explore">Explore Writings</a>
               <% } %>
             </div>
           </div>

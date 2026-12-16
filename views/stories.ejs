@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <%- include('./partials/head') %>
+  <title><%= (typeof activeTopicLabel === "string" && activeTopicLabel) ? activeTopicLabel + " — Explore — Everyday Philosophy" : "Explore — Everyday Philosophy" %></title>
+  <meta
+    name="description"
+    content="Thoughts on life, written by people living it. Explore reflections, personal essays, and open questions on Everyday Philosophy."
+  >
+</head>
+<body class="editorial-page">
+  <%- include('./partials/nav') %>
+
+  <%
+    const activeSort = typeof sort === "string" && sort === "popular" ? "popular" : "latest";
+    const expandAllLatest = Boolean(typeof showAllLatest !== "undefined" && showAllLatest);
+    const storyList = Array.isArray(blogs) ? blogs : [];
+    const popularList = Array.isArray(popularBlogs) ? popularBlogs : [];
+    const authorList = Array.isArray(featuredAuthors) ? featuredAuthors : [];
+    const topics = Array.isArray(topicDirectory) ? topicDirectory : [];
+    const selectedTopicSlug = typeof activeTopicSlug === "string" ? activeTopicSlug : "";
+    const selectedTopicLabel = typeof activeTopicLabel === "string" ? activeTopicLabel : "";
+
+    function buildExploreHref(nextTopic, nextSort, viewAll) {
+      const params = [];
+      if (nextTopic) params.push("topic=" + encodeURIComponent(nextTopic));
+      if (nextSort === "popular") params.push("sort=popular");
+      if (viewAll) params.push("view=all");
+      return params.length > 0 ? "/explore?" + params.join("&") : "/explore";
+    }
+
+    const orderedStories = activeSort === "popular" && popularList.length > 0
+      ? [
+          ...popularList,
+          ...storyList.filter(
+            (s) => !popularList.some((p) => String(p._id) === String(s._id))
+          ),
+        ]
+      : storyList;
+
+    const leadStory = orderedStories.length > 0 ? orderedStories[0] : null;
+    const remainingPool = orderedStories.slice(1);
+    const visibleGrid = expandAllLatest ? remainingPool : remainingPool.slice(0, 9);
+    const hasMore = !expandAllLatest && remainingPool.length > visibleGrid.length;
+    const gridLayout = visibleGrid.length === 2 || visibleGrid.length === 4 ? "two-up" : "three-up";
+    const showPopularHighlights = popularList.length >= 2;
+    const showCommunityWriters = authorList.length >= 2;
+
+    function cleanProse(body) {
+      if (typeof body !== "string") return "";
+      return body
+        .replace(/\r\n/g, "\n")
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line && !/^#{1,4}\s+/.test(line) && !/^(\*\s*\*\s*\*|---)$/.test(line))
+        .map((line) => line.replace(/^>\s*/, ""))
+        .join(" ")
+        .replace(/\s+/g, " ")
+        .trim();
+    }
+
+    function storyExcerpt(item, maxLen) {
+      if (item && typeof item.excerpt === "string" && item.excerpt.trim()) {
+        const explicit = item.excerpt.trim();
+        if (explicit.length <= maxLen) return explicit;
+        const cut = explicit.slice(0, maxLen);
+        const lastSpace = cut.lastIndexOf(" ");
+        return (lastSpace > maxLen * 0.6 ? cut.slice(0, lastSpace) : cut).trim() + "…";
+      }
+      const normalized = cleanProse(item && item.body);
+      if (!normalized) return "";
+      if (normalized.length <= maxLen) return normalized;
+      const cut = normalized.slice(0, maxLen);
+      const lastSpace = cut.lastIndexOf(" ");
+      return (lastSpace > maxLen * 0.6 ? cut.slice(0, lastSpace) : cut).trim() + "…";
+    }
+
+    function formatDate(dateValue) {
+      if (!dateValue) return null;
+      const d = new Date(dateValue);
+      if (Number.isNaN(d.getTime())) return null;
+      return d.toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      });
+    }
+
+    function readingTime(body) {
+      if (typeof body !== "string") return null;
+      const words = body.trim().split(/\s+/).filter(Boolean).length;
+      if (words === 0) return null;
+      return Math.max(1, Math.ceil(words / 200)) + " min read";
+    }
+
+    function authorName(item) {
+      return (item && item.createdBy && item.createdBy.fullName)
+        ? item.createdBy.fullName
+        : "Everyday Philosophy";
+    }
+
+    function authorAvatar(item) {
+      return (item && item.createdBy && item.createdBy.profileImageURL)
+        ? item.createdBy.profileImageURL
+        : "/images/default.png";
+    }
+
+    function authorId(item) {
+      return (item && item.createdBy && item.createdBy._id)
+        ? String(item.createdBy._id)
+        : null;
+    }
+
+    function hasCover(item) {
+      return Boolean(item && typeof item.coverImageURL === "string" && item.coverImageURL.trim().length > 0);
+    }
+
+    function monogram(title) {
+      if (typeof title === "string") {
+        const match = title.trim().match(/[A-Za-z0-9]/);
+        if (match) return match[0].toUpperCase();
+      }
+      return "E";
+    }
+  %>
+
+  <main class="editorial-main" id="main-content">
+    <header class="ep-page-banner">
+      <div class="page-container">
+        <div class="ep-page-banner__inner">
+          <div class="ep-page-banner__copy">
+            <span class="ep-section-head__eyebrow">Everyday Philosophy</span>
+            <h1 class="ep-page-banner__title">
+              <% if (selectedTopicLabel) { %>
+                <%= selectedTopicLabel %>
+              <% } else if (activeSort === 'popular') { %>
+                Most Appreciated
+              <% } else { %>
+                Explore
+              <% } %>
+            </h1>
+            <p class="ep-page-banner__lead">
+              Thoughts on life, written by people living it. Personal reflections, observations, and questions without easy answers.
+            </p>
+          </div>
+
+          <div class="reading-room-controls">
+            <div class="folio-tabs" role="tablist" aria-label="Order writings">
+              <a
+                class="folio-tabs__link <%= activeSort === 'latest' ? 'is-active' : '' %>"
+                href="<%= buildExploreHref(selectedTopicSlug, 'latest', false) %>"
+                role="tab"
+                aria-selected="<%= activeSort === 'latest' ? 'true' : 'false' %>"
+              >Latest</a>
+              <a
+                class="folio-tabs__link <%= activeSort === 'popular' ? 'is-active' : '' %>"
+                href="<%= buildExploreHref(selectedTopicSlug, 'popular', false) %>"
+                role="tab"
+                aria-selected="<%= activeSort === 'popular' ? 'true' : 'false' %>"
+              >Popular</a>
+            </div>
+            <a class="btn-editorial btn-editorial-primary" href="/blog/add-new">
+              Write
+            </a>
+          </div>
+        </div>
+
+        <% if (topics.length > 0) { %>
+          <nav class="ep-theme-rail" aria-label="Filter by theme">
+            <a
+              class="ep-theme-rail__link <%= !selectedTopicSlug ? 'is-active' : '' %>"
+              href="<%= buildExploreHref('', activeSort, false) %>"
+              <%- !selectedTopicSlug ? 'aria-current="page"' : '' %>
+            >All Writings</a>
+            <% topics.slice(0, 10).forEach((item) => { %>
+              <a
+                class="ep-theme-rail__link <%= selectedTopicSlug === item.slug ? 'is-active' : '' %>"
+                href="<%= buildExploreHref(item.slug, activeSort, false) %>"
+                <%- selectedTopicSlug === item.slug ? 'aria-current="page"' : '' %>
+              >
+                <span><%= item.label %></span>
+                <span class="ep-theme-rail__count"><%= item.count %></span>
+              </a>
+            <% }) %>
+          </nav>
+        <% } %>
+      </div>
+    </header>
+
+    <section class="ep-section" aria-label="Published writings">
+      <div class="page-container">
+        <% if (storyList.length === 0) { %>
+          <section class="empty-state">
+            <h2 class="empty-state__title">
+              <%= selectedTopicLabel ? 'No writings in “' + selectedTopicLabel + '” yet' : 'No writings published yet' %>
+            </h2>
+            <p class="empty-state__description">
+              Be the first to share a reflection or observation on Everyday Philosophy.
+            </p>
+            <div class="empty-state__actions">
+              <a class="btn-editorial btn-editorial-primary" href="/blog/add-new">Start Writing</a>
+              <% if (selectedTopicLabel) { %>
+                <a class="btn-editorial btn-editorial-secondary" href="/explore">View All Writings</a>
+              <% } %>
+            </div>
+          </section>
+        <% } else { %>
+          <% if (leadStory) { %>
+            <%
+              const lDate = formatDate(leadStory.createdAt);
+              const lRead = readingTime(leadStory.body);
+              const lExcerpt = storyExcerpt(leadStory, 210);
+              const lAuthorId = authorId(leadStory);
+              const lHasCover = hasCover(leadStory);
+              const lAlt = leadStory.coverImageAlt || leadStory.title;
+            %>
+            <article class="secondary-feature" data-story-card="<%= leadStory._id %>">
+              <div class="secondary-feature__content">
+                <div class="story-meta">
+                  <% if (leadStory.topic && leadStory.topicSlug) { %>
+                    <a class="story-topic-link" href="/topic/<%= encodeURIComponent(leadStory.topicSlug) %>"><%= leadStory.topic %></a>
+                    <% if (lDate || lRead) { %><span class="story-meta__sep" aria-hidden="true">&middot;</span><% } %>
+                  <% } %>
+                  <% if (lDate) { %><time datetime="<%= new Date(leadStory.createdAt).toISOString() %>"><%= lDate %></time><% } %>
+                  <% if (lDate && lRead) { %><span class="story-meta__sep" aria-hidden="true">&middot;</span><% } %>
+                  <% if (lRead) { %><span><%= lRead %></span><% } %>
+                </div>
+
+                <h2 class="secondary-feature__title">
+                  <a href="/blog/<%= leadStory._id %>"><%= leadStory.title %></a>
+                </h2>
+
+                <% if (lExcerpt) { %>
+                  <p class="secondary-feature__excerpt"><%= lExcerpt %></p>
+                <% } %>
+
+                <div class="secondary-feature__footer">
+                  <div class="author-byline">
+                    <img
+                      class="author-byline__avatar"
+                      src="<%= authorAvatar(leadStory) %>"
+                      alt="<%= authorName(leadStory) %>"
+                      width="30"
+                      height="30"
+                      data-avatar-image
+                      referrerpolicy="no-referrer"
+                    >
+                    <% if (lAuthorId) { %>
+                      <a class="author-byline__name author-byline__link" href="/user/profile/<%= lAuthorId %>"><%= authorName(leadStory) %></a>
+                    <% } else { %>
+                      <span class="author-byline__name"><%= authorName(leadStory) %></span>
+                    <% } %>
+                  </div>
+
+                  <%- include('./partials/storyActions', { story: leadStory, user: user, variant: 'card' }) %>
+                </div>
+              </div>
+
+              <a
+                class="secondary-feature__media-link"
+                href="/blog/<%= leadStory._id %>"
+                aria-label="Read <%= leadStory.title %>"
+              >
+                <div class="ep-plate">
+                  <div class="story-media-frame secondary-feature__frame <%= lHasCover ? '' : 'is-fallback' %>">
+                    <% if (lHasCover) { %>
+                      <img
+                        class="story-media-frame__img"
+                        src="<%= leadStory.coverImageURL %>"
+                        alt="<%= lAlt %>"
+                        data-cover-image
+                        referrerpolicy="no-referrer"
+                      >
+                    <% } %>
+                    <div class="story-media-frame__fallback" aria-hidden="true">
+                      <span class="story-media-frame__monogram"><%= monogram(leadStory.title) %></span>
+                      <span class="story-media-frame__caption">Everyday Philosophy</span>
+                    </div>
+                  </div>
+                </div>
+              </a>
+            </article>
+          <% } %>
+
+          <% if (visibleGrid.length > 0) { %>
+            <div class="reading-grid" data-grid-layout="<%= gridLayout %>">
+              <% visibleGrid.forEach((blog) => { %>
+                <%- include('./partials/storyCard', { blog: blog, user: user, showAuthor: true, variant: 'default' }) %>
+              <% }) %>
+            </div>
+
+            <% if (hasMore) { %>
+              <div class="reading-room__archive-row">
+                <a
+                  class="editorial-inline-link"
+                  href="<%= buildExploreHref(selectedTopicSlug, activeSort, true) %>"
+                >
+                  View all <%= storyList.length %> writings &rarr;
+                </a>
+              </div>
+            <% } %>
+          <% } %>
+        <% } %>
+      </div>
+    </section>
+
+    <% if (showPopularHighlights) { %>
+      <section class="ep-section" aria-labelledby="popular-stories-heading">
+        <div class="page-container">
+          <div class="ep-section-head">
+            <div class="ep-section-head__group">
+              <span class="ep-section-head__eyebrow">Reader Resonance</span>
+              <h2 class="ep-section-head__title" id="popular-stories-heading">Most appreciated</h2>
+            </div>
+          </div>
+
+          <div class="popular-editorial-grid">
+            <% popularList.slice(0, 4).forEach((story, index) => { %>
+              <%
+                const popRead = readingTime(story.body);
+                const popAuthorId = authorId(story);
+                const popHasCover = hasCover(story);
+                const popAlt = story.coverImageAlt || story.title;
+                const popExcerpt = storyExcerpt(story, 120);
+              %>
+              <article class="popular-editorial-item" data-story-card="<%= story._id %>">
+                <a
+                  class="popular-editorial-item__media-link"
+                  href="/blog/<%= story._id %>"
+                  aria-label="Read <%= story.title %>"
+                >
+                  <div class="ep-plate">
+                    <div class="story-media-frame popular-editorial-item__frame <%= popHasCover ? '' : 'is-fallback' %>">
+                      <% if (popHasCover) { %>
+                        <img
+                          class="story-media-frame__img"
+                          src="<%= story.coverImageURL %>"
+                          alt="<%= popAlt %>"
+                          data-cover-image
+                          loading="lazy"
+                          referrerpolicy="no-referrer"
+                        >
+                      <% } %>
+                      <div class="story-media-frame__fallback" aria-hidden="true">
+                        <span class="story-media-frame__monogram"><%= monogram(story.title) %></span>
+                        <span class="story-media-frame__caption">Everyday Philosophy</span>
+                      </div>
+                    </div>
+                  </div>
+                </a>
+
+                <div class="popular-editorial-item__body">
+                  <div class="story-meta">
+                    <span class="popular-editorial-item__index"><%= String(index + 1).padStart(2, '0') %></span>
+                    <% if (story.topic && story.topicSlug) { %>
+                      <span class="story-meta__sep" aria-hidden="true">&middot;</span>
+                      <a class="story-topic-link" href="/topic/<%= encodeURIComponent(story.topicSlug) %>"><%= story.topic %></a>
+                    <% } %>
+                    <% if (popRead) { %>
+                      <span class="story-meta__sep" aria-hidden="true">&middot;</span>
+                      <span><%= popRead %></span>
+                    <% } %>
+                  </div>
+
+                  <h3 class="popular-editorial-item__title">
+                    <a href="/blog/<%= story._id %>"><%= story.title %></a>
+                  </h3>
+
+                  <% if (popExcerpt) { %>
+                    <p class="popular-editorial-item__excerpt"><%= popExcerpt %></p>
+                  <% } %>
+
+                  <div class="popular-editorial-item__footer">
+                    <div class="author-byline">
+                      <img
+                        class="author-byline__avatar"
+                        src="<%= authorAvatar(story) %>"
+                        alt="<%= authorName(story) %>"
+                        width="24"
+                        height="24"
+                        data-avatar-image
+                        referrerpolicy="no-referrer"
+                      >
+                      <% if (popAuthorId) { %>
+                        <a class="author-byline__name author-byline__link" href="/user/profile/<%= popAuthorId %>"><%= authorName(story) %></a>
+                      <% } else { %>
+                        <span class="author-byline__name"><%= authorName(story) %></span>
+                      <% } %>
+                    </div>
+                    <%- include('./partials/storyActions', { story: story, user: user, variant: 'card' }) %>
+                  </div>
+                </div>
+              </article>
+            <% }) %>
+          </div>
+        </div>
+      </section>
+    <% } %>
+
+    <% if (showCommunityWriters) { %>
+      <section class="ep-section" aria-labelledby="writers-heading">
+        <div class="page-container">
+          <div class="ep-section-head">
+            <div class="ep-section-head__group">
+              <span class="ep-section-head__eyebrow">Community Voices</span>
+              <h2 class="ep-section-head__title" id="writers-heading">Writers shaping this journal</h2>
+            </div>
+          </div>
+
+          <div class="writers-directory">
+            <% authorList.forEach((author) => { %>
+              <a class="writer-row" href="/user/profile/<%= author._id %>">
+                <img
+                  class="writer-row__avatar"
+                  src="<%= author.profileImageURL %>"
+                  alt="<%= author.fullName %>"
+                  width="48"
+                  height="48"
+                  data-avatar-image
+                  referrerpolicy="no-referrer"
+                >
+                <div class="writer-row__info">
+                  <span class="writer-row__role">
+                    <%= author.isEditorialAccount ? 'Editorial Desk' : 'Community Writer' %>
+                  </span>
+                  <span class="writer-row__name"><%= author.fullName %></span>
+                  <span class="writer-row__meta">
+                    <%= author.storyCount %> <%= author.storyCount === 1 ? 'essay' : 'essays' %><% if (author.topTopic) { %> &middot; <%= author.topTopic %><% } %>
+                  </span>
+                </div>
+                <span class="writer-row__arrow" aria-hidden="true">&rarr;</span>
+              </a>
+            <% }) %>
+          </div>
+        </div>
+      </section>
+    <% } %>
+  </main>
+
+  <%- include('./partials/footer') %>
+  <%- include('./partials/script') %>
+</body>
+</html>

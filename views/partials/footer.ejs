@@ -2,30 +2,29 @@
   <div class="page-container site-footer__inner">
     <div class="site-footer__top">
       <div class="site-footer__brand">
-        <a class="site-footer__wordmark" href="/" aria-label="Blogify home">Blogify<span class="site-brand__dot" aria-hidden="true">.</span></a>
+        <a class="site-footer__wordmark" href="/" aria-label="Everyday Philosophy home">Everyday Philosophy<span class="site-brand__dot" aria-hidden="true">.</span></a>
         <p class="site-footer__tagline">
-          The Art of Independent Reading.
+          Thoughts on life, written by people living it.
         </p>
       </div>
 
       <nav class="site-footer__nav" aria-label="Footer navigation">
-        <a class="site-footer__link" href="/topics">Explore Topics</a>
-        <a class="site-footer__link" href="/?sort=popular">Popular</a>
-        <a class="site-footer__link" href="/search">Archive Search</a>
+        <a class="site-footer__link" href="/explore">Explore</a>
+        <a class="site-footer__link" href="/search">Search</a>
         <% if (locals.user) { %>
           <a class="site-footer__link" href="/blog/add-new">Write</a>
-          <a class="site-footer__link" href="/user/dashboard">Dashboard</a>
+          <a class="site-footer__link" href="/user/dashboard">My Writings</a>
           <a class="site-footer__link" href="/user/bookmarks">Bookmarks</a>
         <% } else { %>
           <a class="site-footer__link" href="/user/signin">Sign in</a>
-          <a class="site-footer__link" href="/user/signup">Create Account</a>
+          <a class="site-footer__link" href="/user/signup">Start Writing</a>
         <% } %>
       </nav>
     </div>
 
     <div class="site-footer__bottom">
       <p class="site-footer__copyright">
-        &copy; <%= new Date().getFullYear() %> Blogify. An open independent publishing community.
+        &copy; <%= new Date().getFullYear() %> Everyday Philosophy. An independent literary journal and community writing space.
       </p>
     </div>
   </div>

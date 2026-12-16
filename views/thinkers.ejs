@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <%- include('./partials/head') %>
+  <title>Thinkers &amp; Philosophy Atlas — Everyday Philosophy</title>
+  <meta
+    name="description"
+    content="Explore philosophical branches, enduring thinkers, everyday questions, and curated editorial collections on Everyday Philosophy."
+  >
+</head>
+<body class="editorial-page">
+  <%- include('./partials/nav') %>
+
+  <%
+    const questionList = Array.isArray(dailyQuestions) ? dailyQuestions : [];
+    const atlasData = (typeof philosophyAtlas === "object" && philosophyAtlas)
+      ? philosophyAtlas
+      : { branches: [], thinkers: [] };
+    const collectionList = Array.isArray(editorialCollections) ? editorialCollections : [];
+  %>
+
+  <main class="editorial-main" id="main-content">
+    <header class="ep-page-banner">
+      <div class="page-container ep-page-banner__inner">
+        <div class="ep-page-banner__copy">
+          <span class="ep-section-head__eyebrow">The Philosophy Atlas</span>
+          <h1 class="ep-page-banner__title">Thinkers, Branches &amp; Everyday Questions</h1>
+          <p class="ep-page-banner__lead">
+            Enduring philosophical schools and questions translated from lecture halls back to ordinary mornings, conversations, and quiet decisions.
+          </p>
+        </div>
+
+        <div class="reading-room-controls">
+          <a class="btn-editorial btn-editorial-primary" href="/stories">Browse Stories</a>
+          <a class="editorial-inline-link" href="/topics">All themes &rarr;</a>
+        </div>
+      </div>
+    </header>
+
+    <!-- 1. Philosophical Branches & Thinkers -->
+    <section class="ep-section" aria-labelledby="branches-heading">
+      <div class="page-container">
+        <div class="ep-section-head">
+          <div class="ep-section-head__group">
+            <span class="ep-section-head__eyebrow">Branches &amp; Schools</span>
+            <h2 class="ep-section-head__title" id="branches-heading">Four doorways into inquiry</h2>
+          </div>
+        </div>
+
+        <% if (Array.isArray(atlasData.branches) && atlasData.branches.length > 0) { %>
+          <div class="ep-branches-strip" aria-label="Philosophical branches">
+            <% atlasData.branches.forEach((branch) => { %>
+              <a class="ep-branch-cell" href="<%= branch.href %>">
+                <span class="ep-branch-cell__code">Branch <%= branch.code %></span>
+                <h3 class="ep-branch-cell__name"><%= branch.name %></h3>
+                <p class="ep-branch-cell__question"><%= branch.everydayQuestion %></p>
+              </a>
+            <% }) %>
+          </div>
+        <% } %>
+
+        <% if (Array.isArray(atlasData.thinkers) && atlasData.thinkers.length > 0) { %>
+          <div class="ep-section-head">
+            <div class="ep-section-head__group">
+              <span class="ep-section-head__eyebrow">Companions Across Centuries</span>
+              <h2 class="ep-section-head__title">Notable thinkers</h2>
+            </div>
+          </div>
+
+          <div class="ep-thinkers-grid" aria-label="Notable thinkers and schools">
+            <% atlasData.thinkers.forEach((thinker) => { %>
+              <a class="ep-thinker-entry" href="<%= thinker.href %>">
+                <div class="ep-thinker-entry__meta">
+                  <span><%= thinker.school %></span>
+                  <span class="ep-thinker-entry__era"><%= thinker.era %></span>
+                </div>
+                <h3 class="ep-thinker-entry__name"><%= thinker.name %></h3>
+                <p class="ep-thinker-entry__idea"><%= thinker.everydayIdea %></p>
+              </a>
+            <% }) %>
+          </div>
+        <% } %>
+      </div>
+    </section>
+
+    <!-- 2. Everyday Philosophical Questions -->
+    <% if (questionList.length > 0) { %>
+      <section class="ep-section ep-section--tinted" aria-labelledby="questions-heading">
+        <div class="page-container">
+          <div class="ep-section-head">
+            <div class="ep-section-head__group">
+              <span class="ep-section-head__eyebrow">Begin With a Question</span>
+              <h2 class="ep-section-head__title" id="questions-heading">Everyday invitations</h2>
+            </div>
+          </div>
+
+          <div class="ep-questions-grid">
+            <% questionList.forEach((item) => { %>
+              <a class="ep-question-plate ep-question-plate--<%= item.accent %>" href="<%= item.href %>">
+                <div class="ep-question-plate__top">
+                  <span class="ep-question-plate__num">Inquiry <%= item.index %></span>
+                  <svg
+                    class="ep-question-plate__motif"
+                    viewBox="0 0 48 48"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.5"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <% if (item.motif === "labyrinth") { %>
+                      <circle cx="24" cy="24" r="19"></circle>
+                      <path d="M24 11a13 13 0 1 1-13 13"></path>
+                      <path d="M24 17a7 7 0 1 1-7 7"></path>
+                      <circle cx="24" cy="24" r="2.2" fill="currentColor"></circle>
+                    <% } else if (item.motif === "doorway") { %>
+                      <path d="M12 41V20a12 12 0 0 1 24 0v21"></path>
+                      <path d="M18 41V21a6 6 0 0 1 12 0v20"></path>
+                      <line x1="7" y1="41" x2="41" y2="41"></line>
+                      <circle cx="24" cy="14" r="2" fill="currentColor"></circle>
+                    <% } else if (item.motif === "bridge") { %>
+                      <path d="M5 33c6-12 32-12 38 0"></path>
+                      <path d="M11 33c4-7 22-7 26 0"></path>
+                      <line x1="5" y1="36" x2="43" y2="36"></line>
+                      <circle cx="14" cy="17" r="2.2" fill="currentColor"></circle>
+                      <circle cx="34" cy="17" r="2.2" fill="currentColor"></circle>
+                    <% } else { %>
+                      <ellipse cx="24" cy="23" rx="12" ry="17"></ellipse>
+                      <path d="M19 40h10"></path>
+                      <path d="M17 20c3-4 11-4 14 0"></path>
+                      <circle cx="24" cy="15" r="2.2" fill="currentColor"></circle>
+                    <% } %>
+                  </svg>
+                </div>
+
+                <div>
+                  <h3 class="ep-question-plate__prompt"><%= item.question %></h3>
+                  <p class="ep-question-plate__desc"><%= item.invitation %></p>
+                </div>
+
+                <div class="ep-question-plate__foot">
+                  <span><%= item.topicLabel %></span>
+                  <span class="ep-question-plate__arrow" aria-hidden="true">Explore &rarr;</span>
+                </div>
+              </a>
+            <% }) %>
+          </div>
+        </div>
+      </section>
+    <% } %>
+
+    <!-- 3. Curated Collections -->
+    <% if (collectionList.length > 0) { %>
+      <section class="ep-section" aria-labelledby="collections-heading">
+        <div class="page-container">
+          <div class="ep-section-head">
+            <div class="ep-section-head__group">
+              <span class="ep-section-head__eyebrow">Curated Readings</span>
+              <h2 class="ep-section-head__title" id="collections-heading">Editorial collections</h2>
+            </div>
+          </div>
+
+          <div class="ep-collections-grid">
+            <% collectionList.forEach((col) => { %>
+              <a class="ep-collection-card" href="<%= col.href %>">
+                <div class="ep-plate">
+                  <div class="ep-collection-card__frame">
+                    <img
+                      class="ep-collection-card__img"
+                      src="<%= col.image %>"
+                      alt="<%= col.imageAlt %>"
+                      loading="lazy"
+                      referrerpolicy="no-referrer"
+                    >
+                  </div>
+                </div>
+                <span class="ep-collection-card__folio"><%= col.folio %></span>
+                <h3 class="ep-collection-card__title"><%= col.title %></h3>
+                <p class="ep-collection-card__desc"><%= col.description %></p>
+                <span class="ep-collection-card__cta">
+                  <%= col.linkLabel %> <span aria-hidden="true">&rarr;</span>
+                </span>
+              </a>
+            <% }) %>
+          </div>
+        </div>
+      </section>
+    <% } %>
+  </main>
+
+  <%- include('./partials/footer') %>
+  <%- include('./partials/script') %>
+</body>
+</html>

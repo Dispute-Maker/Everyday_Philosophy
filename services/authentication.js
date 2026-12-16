@@ -63,9 +63,13 @@ function validateToken(token) {
   if (typeof token !== "string" || !token.trim()) {
     throw new Error("Missing authentication token.");
   }
-  return JWT.verify(token, jwtSecret, {
+  const payload = JWT.verify(token, jwtSecret, {
     algorithms: ["HS256"],
   });
+  if (!payload || typeof payload !== "object" || typeof payload._id !== "string" || !payload._id.trim()) {
+    throw new Error("Invalid authentication token payload.");
+  }
+  return payload;
 }
 
 function getAuthCookieOptions(req) {

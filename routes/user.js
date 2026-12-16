@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 const User = require("../models/user");
 const Blog = require("../models/blog");
+const { requireAuthentication } = require("../middleware/authentication");
 const {
   createTokenForUser,
   getAuthCookieOptions,
@@ -10,10 +11,13 @@ const {
 const {
   decorateStories,
   isSameOriginMutation,
+  sanitizeMediaUrl,
+  sanitizeRelativeNextUrl,
 } = require("../services/storyHelpers");
 const {
   createImageUploadMiddleware,
   cleanupUploadedFile,
+  cleanupUploadedUrl,
 } = require("../services/uploadSecurity");
 const { createRateLimiter } = require("../services/rateLimiter");
 
@@ -25,26 +29,49 @@ const handleProfileImageUpload = createImageUploadMiddleware(
 const authRateLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   maxRequests: 25,
-  message: "Too many authentication attempts. Please wait a few minutes and try again.",
+  message:
+    "Too many authentication attempts. Please wait a few minutes and try again.",
+});
+
+const profileWriteRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 30,
+  message:
+    "Too many profile updates in a short period. Please wait a few minutes and try again.",
 });
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_PASSWORD_LENGTH = 8;
 const MAX_PASSWORD_LENGTH = 128;
+const MAX_BIO_LENGTH = 240;
+
+const DASHBOARD_NOTICES = {
+  draft: "Your draft has been saved.",
+  published: "Your writing is now published.",
+  unpublished: "Moved back to your drafts.",
+  deleted: "The writing has been removed.",
+};
 
 router.get("/signin", (req, res) => {
+  const nextUrl = sanitizeRelativeNextUrl(req.query.next, "/explore");
   return res.render("signin", {
     user: req.user || null,
+    nextUrl,
+    authRequired: req.query.reason === "auth",
+    accountCreated: req.query.created === "1",
   });
 });
 
 router.get("/signup", (req, res) => {
+  const nextUrl = sanitizeRelativeNextUrl(req.query.next, "/explore");
   return res.render("signup", {
     user: req.user || null,
+    nextUrl,
   });
 });
 
 router.post("/signup", authRateLimiter, async (req, res, next) => {
+  const nextUrl = sanitizeRelativeNextUrl(req.body.next, "/explore");
   try {
     if (!isSameOriginMutation(req)) {
       return res.status(403).send("Cross-origin request blocked.");
@@ -62,6 +89,7 @@ router.post("/signup", authRateLimiter, async (req, res, next) => {
     if (req.rateLimitExceeded) {
       return res.status(429).render("signup", {
         user: req.user || null,
+        nextUrl,
         error: req.rateLimitExceeded.message,
         formValues: { fullName, email },
       });
@@ -70,7 +98,8 @@ router.post("/signup", authRateLimiter, async (req, res, next) => {
     if (!fullName || !email || !password) {
       return res.status(400).render("signup", {
         user: req.user || null,
-        error: "Please fill in your full name, email address, and password.",
+        nextUrl,
+        error: "Please fill in your name or pen name, email address, and password.",
         formValues: { fullName, email },
       });
     }
@@ -78,7 +107,8 @@ router.post("/signup", authRateLimiter, async (req, res, next) => {
     if (fullName.length > 100) {
       return res.status(400).render("signup", {
         user: req.user || null,
-        error: "Full name must be 100 characters or fewer.",
+        nextUrl,
+        error: "Name or pen name must be 100 characters or fewer.",
         formValues: { fullName, email },
       });
     }
@@ -86,6 +116,7 @@ router.post("/signup", authRateLimiter, async (req, res, next) => {
     if (email.length > 254 || !EMAIL_PATTERN.test(email)) {
       return res.status(400).render("signup", {
         user: req.user || null,
+        nextUrl,
         error: "Please enter a valid email address.",
         formValues: { fullName, email },
       });
@@ -97,6 +128,7 @@ router.post("/signup", authRateLimiter, async (req, res, next) => {
     ) {
       return res.status(400).render("signup", {
         user: req.user || null,
+        nextUrl,
         error: `Password must be between ${MIN_PASSWORD_LENGTH} and ${MAX_PASSWORD_LENGTH} characters.`,
         formValues: { fullName, email },
       });
@@ -107,7 +139,12 @@ router.post("/signup", authRateLimiter, async (req, res, next) => {
       email,
       password,
     });
-    return res.redirect("/user/signin");
+
+    const params = new URLSearchParams({ created: "1" });
+    if (nextUrl && nextUrl !== "/explore") {
+      params.set("next", nextUrl);
+    }
+    return res.redirect(`/user/signin?${params.toString()}`);
   } catch (err) {
     if (err && (err.code === "DUPLICATE_EMAIL" || err.code === 11000)) {
       const fullName =
@@ -118,6 +155,7 @@ router.post("/signup", authRateLimiter, async (req, res, next) => {
           : "";
       return res.status(409).render("signup", {
         user: req.user || null,
+        nextUrl,
         error: "An account with this email address already exists.",
         formValues: { fullName, email },
       });
@@ -131,6 +169,7 @@ router.post("/signin", authRateLimiter, async (req, res) => {
     return res.status(403).send("Cross-origin request blocked.");
   }
 
+  const nextUrl = sanitizeRelativeNextUrl(req.body.next, "/explore");
   const email =
     typeof req.body.email === "string"
       ? req.body.email.trim().toLowerCase()
@@ -141,6 +180,9 @@ router.post("/signin", authRateLimiter, async (req, res) => {
   if (req.rateLimitExceeded) {
     return res.status(429).render("signin", {
       user: null,
+      nextUrl,
+      authRequired: false,
+      accountCreated: false,
       error: req.rateLimitExceeded.message,
       formValues: { email },
     });
@@ -148,11 +190,16 @@ router.post("/signin", authRateLimiter, async (req, res) => {
 
   try {
     const token = await User.matchPasswordAndGenerateToken(email, password);
-    return res.cookie("token", token, getAuthCookieOptions(req)).redirect("/");
+    return res
+      .cookie("token", token, getAuthCookieOptions(req))
+      .redirect(nextUrl);
   } catch {
     return res.status(401).render("signin", {
       user: null,
-      error: "Incorrect Email or Password",
+      nextUrl,
+      authRequired: false,
+      accountCreated: false,
+      error: "Incorrect email or password.",
       formValues: { email },
     });
   }
@@ -162,20 +209,17 @@ router.get("/logout", (req, res) => {
   res.clearCookie("token", getClearCookieOptions(req)).redirect("/");
 });
 
-router.get("/dashboard", async (req, res, next) => {
+router.get("/dashboard", requireAuthentication, async (req, res, next) => {
   try {
-    if (!req.user) {
-      return res.redirect("/user/signin");
-    }
-
     const currentUser = await User.findById(
       req.user._id,
-      "fullName profileImageURL createdAt"
+      "fullName bio profileImageURL createdAt"
     );
 
     const profileUser = currentUser || {
       _id: req.user._id,
       fullName: req.user.fullName,
+      bio: "",
       profileImageURL: req.user.profileImageURL || "/images/default.png",
     };
 
@@ -190,23 +234,51 @@ router.get("/dashboard", async (req, res, next) => {
       bookmarkIds
     );
 
+    const drafts = decoratedBlogs
+      .filter((story) => story.isDraft)
+      .sort(
+        (a, b) =>
+          new Date(b.updatedAt || b.createdAt || 0) -
+          new Date(a.updatedAt || a.createdAt || 0)
+      );
+    const publishedBlogs = decoratedBlogs
+      .filter((story) => !story.isDraft)
+      .sort(
+        (a, b) =>
+          new Date(b.createdAt || b.updatedAt || 0) -
+          new Date(a.createdAt || a.updatedAt || 0)
+      );
+
+    const activeTab =
+      req.query.tab === "drafts"
+        ? "drafts"
+        : req.query.tab === "published"
+          ? "published"
+          : publishedBlogs.length === 0 && drafts.length > 0
+            ? "drafts"
+            : "published";
+
+    const noticeKey =
+      typeof req.query.saved === "string" ? req.query.saved : "";
+    const notice = DASHBOARD_NOTICES[noticeKey] || null;
+
     return res.render("dashboard", {
       user: req.user,
       profileUser,
       blogs: decoratedBlogs,
+      publishedBlogs,
+      drafts,
+      activeTab,
       bookmarkCount: bookmarkIds.length,
+      notice,
     });
   } catch (err) {
     return next(err);
   }
 });
 
-router.get("/bookmarks", async (req, res, next) => {
+router.get("/bookmarks", requireAuthentication, async (req, res, next) => {
   try {
-    if (!req.user) {
-      return res.redirect("/user/signin");
-    }
-
     const bookmarkIds = await User.getBookmarkIds(req.user._id);
     const orderedIds = [...bookmarkIds].reverse();
     const savedBlogs = await Blog.findByIdsOrdered(orderedIds);
@@ -225,19 +297,15 @@ router.get("/bookmarks", async (req, res, next) => {
   }
 });
 
-router.get("/profile/edit", async (req, res, next) => {
+router.get("/profile/edit", requireAuthentication, async (req, res, next) => {
   try {
-    if (!req.user) {
-      return res.redirect("/user/signin");
-    }
-
     const currentUser = await User.findById(
       req.user._id,
-      "fullName profileImageURL createdAt"
+      "fullName bio profileImageURL createdAt"
     );
 
     if (!currentUser) {
-      return res.redirect("/user/signin");
+      return res.redirect("/user/signin?reason=auth");
     }
 
     return res.render("editProfile", {
@@ -253,12 +321,18 @@ router.get("/profile/edit", async (req, res, next) => {
 
 router.post(
   "/profile/edit",
+  profileWriteRateLimiter,
   (req, res, next) => {
     if (!isSameOriginMutation(req)) {
       return res.status(403).send("Cross-origin request blocked.");
     }
     if (!req.user) {
-      return res.redirect("/user/signin");
+      return res.redirect(
+        "/user/signin?next=%2Fuser%2Fprofile%2Fedit&reason=auth"
+      );
+    }
+    if (req.rateLimitExceeded) {
+      return res.status(429).send(req.rateLimitExceeded.message);
     }
     return next();
   },
@@ -267,12 +341,12 @@ router.post(
     try {
       const currentUser = await User.findById(
         req.user._id,
-        "fullName profileImageURL createdAt"
+        "fullName bio profileImageURL createdAt"
       );
 
       if (!currentUser) {
         cleanupUploadedFile(req.file);
-        return res.redirect("/user/signin");
+        return res.redirect("/user/signin?reason=auth");
       }
 
       const plainCurrentUser =
@@ -282,6 +356,10 @@ router.post(
 
       const fullName =
         typeof req.body.fullName === "string" ? req.body.fullName.trim() : "";
+      const bio =
+        typeof req.body.bio === "string"
+          ? req.body.bio.replace(/\s+/g, " ").trim()
+          : "";
 
       if (req.uploadError) {
         return res.status(400).render("editProfile", {
@@ -289,6 +367,7 @@ router.post(
           profileUser: {
             ...plainCurrentUser,
             fullName: fullName || plainCurrentUser.fullName,
+            bio,
           },
           error: req.uploadError,
           success: null,
@@ -302,13 +381,29 @@ router.post(
           profileUser: {
             ...plainCurrentUser,
             fullName,
+            bio,
           },
-          error: "Please enter a full name between 1 and 100 characters.",
+          error: "Please enter a name or pen name between 1 and 100 characters.",
           success: null,
         });
       }
 
-      const updates = { fullName };
+      if (bio.length > MAX_BIO_LENGTH) {
+        cleanupUploadedFile(req.file);
+        return res.status(400).render("editProfile", {
+          user: req.user,
+          profileUser: {
+            ...plainCurrentUser,
+            fullName,
+            bio,
+          },
+          error: `Short bio must be ${MAX_BIO_LENGTH} characters or fewer.`,
+          success: null,
+        });
+      }
+
+      const previousProfileImageURL = plainCurrentUser.profileImageURL;
+      const updates = { fullName, bio };
 
       if (req.file) {
         updates.profileImageURL = `/uploads/${req.file.filename}`;
@@ -323,6 +418,14 @@ router.post(
         return res.status(404).send("User not found");
       }
 
+      if (
+        updates.profileImageURL &&
+        previousProfileImageURL &&
+        previousProfileImageURL !== updates.profileImageURL
+      ) {
+        cleanupUploadedUrl(previousProfileImageURL);
+      }
+
       const refreshedToken = createTokenForUser(updatedUser);
       res.cookie("token", refreshedToken, getAuthCookieOptions(req));
 
@@ -334,10 +437,7 @@ router.post(
   }
 );
 
-router.all("/profile/:id/edit", (req, res) => {
-  if (!req.user) {
-    return res.redirect("/user/signin");
-  }
+router.all("/profile/:id/edit", requireAuthentication, (req, res) => {
   if (String(req.params.id) !== String(req.user._id)) {
     return res
       .status(403)
@@ -346,10 +446,7 @@ router.all("/profile/:id/edit", (req, res) => {
   return res.redirect("/user/profile/edit");
 });
 
-router.all("/profile/:id/bookmarks", (req, res) => {
-  if (!req.user) {
-    return res.redirect("/user/signin");
-  }
+router.all("/profile/:id/bookmarks", requireAuthentication, (req, res) => {
   if (String(req.params.id) !== String(req.user._id)) {
     return res
       .status(403)
@@ -362,7 +459,7 @@ router.get("/profile/:id", async (req, res, next) => {
   try {
     const author = await User.findById(
       req.params.id,
-      "fullName profileImageURL createdAt isEditorialAccount"
+      "fullName bio profileImageURL createdAt isEditorialAccount"
     );
 
     if (!author) {
@@ -370,7 +467,9 @@ router.get("/profile/:id", async (req, res, next) => {
     }
 
     const [authorBlogs, bookmarkIds] = await Promise.all([
-      Blog.find({ createdBy: author._id }).sort({ createdAt: -1 }),
+      Blog.find({ createdBy: author._id, status: { $ne: "draft" } }).sort({
+        createdAt: -1,
+      }),
       req.user ? User.getBookmarkIds(req.user._id) : Promise.resolve([]),
     ]);
 
@@ -380,13 +479,20 @@ router.get("/profile/:id", async (req, res, next) => {
       bookmarkIds
     );
 
+    const plainAuthor =
+      typeof author.toObject === "function" ? author.toObject() : { ...author };
+    plainAuthor.profileImageURL = sanitizeMediaUrl(
+      plainAuthor.profileImageURL,
+      "/images/default.png"
+    );
+
     const isOwner = Boolean(
       req.user && String(req.user._id) === String(author._id)
     );
 
     return res.render("profile", {
       user: req.user || null,
-      author,
+      author: plainAuthor,
       blogs: decoratedBlogs,
       isOwner,
     });

@@ -1,731 +1,362 @@
-<%
-  const blogList = Array.isArray(blogs) ? blogs : [];
-  const popularList = Array.isArray(popularBlogs) ? popularBlogs : [];
-  const topicList = Array.isArray(topicDirectory) ? topicDirectory : [];
-  const authorList = Array.isArray(featuredAuthors) ? featuredAuthors : [];
-  const activeSort = typeof sort === "string" && sort === "popular" ? "popular" : "latest";
-  const showAll = Boolean(typeof showAllLatest !== "undefined" && showAllLatest);
-
-  // Tier 1: Cover Story
-  const coverStory = blogList.length > 0 ? blogList[0] : null;
-  // Remaining dispatches in the Reading Room
-  const remainingStories = blogList.length > 1 ? blogList.slice(1) : [];
-
-  // Deliberate asymmetric magazine composition with zero orphaned rows:
-  // If >= 4 remaining stories (e.g., 7 seeded remaining), promote 1 as a reversed Secondary Feature Spread
-  // and display the next 6 in a perfectly balanced 3x2 grid (or all when view=all).
-  const hasSecondaryFeature = remainingStories.length >= 4 || remainingStories.length === 1;
-  const secondaryFeature = hasSecondaryFeature ? remainingStories[0] : null;
-  const allGridStories = hasSecondaryFeature ? remainingStories.slice(1) : remainingStories;
-  const INITIAL_GRID_LIMIT = 6;
-  const visibleGridStories = showAll
-    ? allGridStories
-    : allGridStories.slice(0, INITIAL_GRID_LIMIT);
-  const hasMoreArchive = !showAll && allGridStories.length > INITIAL_GRID_LIMIT;
-  const gridLayoutMode =
-    visibleGridStories.length === 2 || visibleGridStories.length === 4
-      ? "two-up"
-      : "three-up";
-
-  // Honest engagement & contributor gates:
-  // Never render an empty or 1-item Popular section on the homepage.
-  const showHomepagePopular = popularList.length >= 2;
-  const homepagePopularItems = popularList.slice(0, popularList.length >= 4 ? 4 : 2);
-  // Only render a separate Writers directory when multiple genuine authors have published.
-  const showWritersDirectory = authorList.length >= 2;
-
-  function cleanProseText(body) {
-    if (typeof body !== "string") return "";
-    return body
-      .replace(/\r\n/g, "\n")
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => line && !/^#{1,4}\s+/.test(line) && !/^(\*\s*\*\s*\*|---)$/.test(line))
-      .map((line) => line.replace(/^>\s*/, ""))
-      .join(" ")
-      .replace(/\s+/g, " ")
-      .trim();
-  }
-
-  function createExcerpt(item, maxLength) {
-    if (item && typeof item.excerpt === "string" && item.excerpt.trim()) {
-      const explicit = item.excerpt.trim();
-      if (explicit.length <= maxLength) return explicit;
-      const clipped = explicit.slice(0, maxLength);
-      const lastSpace = clipped.lastIndexOf(" ");
-      return (lastSpace > maxLength * 0.6 ? clipped.slice(0, lastSpace) : clipped).trim() + "…";
-    }
-    const normalized = cleanProseText(item && item.body);
-    if (!normalized) return "";
-    if (normalized.length <= maxLength) return normalized;
-    const clipped = normalized.slice(0, maxLength);
-    const lastSpace = clipped.lastIndexOf(" ");
-    return (lastSpace > maxLength * 0.6 ? clipped.slice(0, lastSpace) : clipped).trim() + "…";
-  }
-
-  function formatDate(dateValue) {
-    if (!dateValue) return null;
-    const parsed = new Date(dateValue);
-    if (Number.isNaN(parsed.getTime())) return null;
-    return parsed.toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
-  }
-
-  function estimateReadingTime(body) {
-    if (typeof body !== "string") return null;
-    const words = body.trim().split(/\s+/).filter(Boolean).length;
-    if (words === 0) return null;
-    return Math.max(1, Math.ceil(words / 200)) + " min read";
-  }
-
-  function getAuthorName(blog) {
-    if (blog && blog.createdBy && blog.createdBy.fullName) {
-      return blog.createdBy.fullName;
-    }
-    return "Blogify Writer";
-  }
-
-  function getAuthorAvatar(blog) {
-    if (blog && blog.createdBy && blog.createdBy.profileImageURL) {
-      return blog.createdBy.profileImageURL;
-    }
-    return "/images/default.png";
-  }
-
-  function getAuthorId(blog) {
-    if (blog && blog.createdBy && blog.createdBy._id) {
-      return String(blog.createdBy._id);
-    }
-    return null;
-  }
-
-  function isEditorialStory(blog) {
-    return Boolean(
-      (blog && blog.isEditorial) ||
-      (blog && blog.createdBy && blog.createdBy.isEditorialAccount)
-    );
-  }
-
-  function hasCoverImage(blog) {
-    return Boolean(
-      blog &&
-      typeof blog.coverImageURL === "string" &&
-      blog.coverImageURL.trim().length > 0
-    );
-  }
-
-  function getMonogram(title) {
-    if (typeof title === "string") {
-      const match = title.trim().match(/[A-Za-z0-9]/);
-      if (match) return match[0].toUpperCase();
-    }
-    return "B";
-  }
-
-  const writeHref = locals.user ? "/blog/add-new" : "/user/signin";
-%>
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <%- include('./partials/head') %>
-  <title>Blogify — The Art of Independent Reading</title>
+  <title>Everyday Philosophy — Start With Life, Discover Philosophy Along the Way</title>
+  <meta
+    name="description"
+    content="Everyday Philosophy is an illustration-led philosophy publication and open writing community. Start with life and discover philosophy along the way."
+  >
 </head>
-
-<body class="home-page">
+<body class="home-poster-page">
   <%- include('./partials/nav') %>
 
-  <main class="home-main">
-    <div class="publication-masthead">
-      <div class="page-container">
-        <div class="publication-masthead__bar">
-          <p class="publication-masthead__motto">
-            The Art of Independent Reading
-          </p>
-          <div class="publication-masthead__meta">
-            <span class="publication-masthead__olive">Open Digital Magazine</span>
-            <% if (blogList.length > 0) { %>
-              <span aria-hidden="true">&middot;</span>
-              <span><%= blogList.length %> <%= blogList.length === 1 ? "Published Story" : "Published Stories" %></span>
-            <% } %>
-          </div>
-        </div>
-      </div>
-    </div>
+  <%
+    const plates = Array.isArray(heroPlates) && heroPlates.length > 0 ? heroPlates : [];
+    const primaryPlate = plates[0] || null;
+  %>
 
-    <% if (activeSort === "popular") { %>
-      <section class="home-section" id="popular-stories" aria-labelledby="popular-view-heading">
-        <div class="page-container">
-          <div class="home-section__header">
-            <div class="editorial-section-heading">
-              <p class="editorial-section-kicker">Reader Favorites</p>
-              <h1 class="home-section__title" id="popular-view-heading">Popular Stories</h1>
-            </div>
-
-            <nav class="reading-room-controls" aria-label="Browse edition">
-              <div class="folio-tabs">
-                <a class="folio-tabs__link" href="/">Latest</a>
-                <a class="folio-tabs__link is-active" href="/?sort=popular" aria-current="page">Popular</a>
-              </div>
-              <a class="read-more-link" href="/search">
-                Search archive
-                <span class="read-more-link__arrow" aria-hidden="true">&rarr;</span>
-              </a>
-            </nav>
-          </div>
-
-          <% if (popularList.length > 0) { %>
-            <div class="popular-editorial-grid">
-              <% popularList.forEach((blog, index) => { %>
-                <%
-                  const postDate = formatDate(blog.createdAt);
-                  const postReadTime = estimateReadingTime(blog.body);
-                  const postExcerpt = createExcerpt(blog, 130);
-                  const postHasCover = hasCoverImage(blog);
-                  const postAuthorId = getAuthorId(blog);
-                  const postAlt = blog.coverImageAlt || blog.title;
-                  const rankLabel = String(index + 1).padStart(2, "0");
-                %>
-                <article class="popular-editorial-item" data-story-card="<%= blog._id %>">
-                  <a
-                    class="popular-editorial-item__media-link"
-                    href="/blog/<%= blog._id %>"
-                    aria-label="Read <%= blog.title %>"
-                  >
-                    <div class="story-media-frame popular-editorial-item__frame <%= postHasCover ? '' : 'is-fallback' %>">
-                      <% if (postHasCover) { %>
-                        <img
-                          class="story-media-frame__img"
-                          src="<%= blog.coverImageURL %>"
-                          alt="<%= postAlt %>"
-                          data-cover-image
-                          loading="lazy"
-                          referrerpolicy="no-referrer"
-                        >
-                      <% } %>
-                      <div class="story-media-frame__fallback" aria-hidden="true">
-                        <span class="story-media-frame__monogram"><%= getMonogram(blog.title) %></span>
-                      </div>
-                    </div>
-                  </a>
-
-                  <div class="popular-editorial-item__body">
-                    <div class="story-meta">
-                      <span class="popular-editorial-item__index"><%= rankLabel %></span>
-                      <span class="story-meta__sep" aria-hidden="true">&middot;</span>
-                      <% if (blog.topic && blog.topicSlug) { %>
-                        <a class="story-topic-link" href="/topic/<%= encodeURIComponent(blog.topicSlug) %>"><%= blog.topic %></a>
-                        <% if (postReadTime) { %>
-                          <span class="story-meta__sep" aria-hidden="true">&middot;</span>
-                        <% } %>
-                      <% } %>
-                      <% if (postReadTime) { %>
-                        <span><%= postReadTime %></span>
-                      <% } %>
-                    </div>
-
-                    <h2 class="popular-editorial-item__title">
-                      <a href="/blog/<%= blog._id %>"><%= blog.title %></a>
-                    </h2>
-
-                    <% if (postExcerpt) { %>
-                      <p class="popular-editorial-item__excerpt"><%= postExcerpt %></p>
-                    <% } %>
-
-                    <div class="popular-editorial-item__footer">
-                      <div class="author-byline">
-                        <% if (postAuthorId) { %>
-                          <a class="author-byline__name author-byline__link" href="/user/profile/<%= postAuthorId %>"><%= getAuthorName(blog) %></a>
-                        <% } else { %>
-                          <span class="author-byline__name"><%= getAuthorName(blog) %></span>
-                        <% } %>
-                        <% if (postDate) { %>
-                          <span class="story-meta__sep" aria-hidden="true">&middot;</span>
-                          <time class="editorial-attribution" datetime="<%= new Date(blog.createdAt).toISOString() %>"><%= postDate %></time>
-                        <% } %>
-                      </div>
-
-                      <%- include('./partials/storyActions', { story: blog, user: locals.user, variant: 'card' }) %>
-                    </div>
-                  </div>
-                </article>
-              <% }) %>
-            </div>
-          <% } else { %>
-            <div class="empty-state">
-              <h2 class="empty-state__title">No reader favorites yet</h2>
-              <p class="empty-state__description">
-                Popular stories are ranked strictly by genuine reader likes. Read the current issue and like the pieces that stay with you.
-              </p>
-              <div class="empty-state__actions">
-                <a class="btn-editorial btn-editorial-primary" href="/">Return to Current Issue</a>
-                <a class="btn-editorial btn-editorial-secondary" href="/topics">Explore Topics</a>
-              </div>
-            </div>
-          <% } %>
-        </div>
-      </section>
-    <% } else if (coverStory) { %>
-      <%
-        const coverDate = formatDate(coverStory.createdAt);
-        const coverReadTime = estimateReadingTime(coverStory.body);
-        const coverExcerpt = createExcerpt(coverStory, 220);
-        const coverHasImg = hasCoverImage(coverStory);
-        const coverAuthorId = getAuthorId(coverStory);
-        const coverAlt = coverStory.coverImageAlt || coverStory.title;
-      %>
-      <section class="cover-story-section" id="cover-story" aria-labelledby="cover-story-heading">
-        <div class="page-container">
-          <article class="cover-story" data-story-card="<%= coverStory._id %>">
-            <a
-              class="cover-story__media-link"
-              href="/blog/<%= coverStory._id %>"
-              aria-label="Read <%= coverStory.title %>"
-            >
-              <div class="story-media-frame cover-story__frame <%= coverHasImg ? '' : 'is-fallback' %>">
-                <% if (coverHasImg) { %>
+  <main class="ep-poster-hero" id="main-content">
+    <% if (primaryPlate) { %>
+      <div class="ep-poster-hero__inner">
+        <div
+          class="ep-plate-panel is-active"
+          id="plate-panel-<%= primaryPlate.id %>"
+        >
+          <section class="ep-poster-stage" aria-label="Everyday Philosophy hero">
+            <div class="ep-poster-artwork-wrap <%= primaryPlate.artworkVariant === 'character' ? 'ep-poster-artwork-wrap--character' : '' %>">
+              <% if (primaryPlate.artworkVariant === 'character') { %>
+                <div class="ep-character-rig" data-character-rig>
                   <img
-                    class="story-media-frame__img"
-                    src="<%= coverStory.coverImageURL %>"
-                    alt="<%= coverAlt %>"
-                    data-cover-image
-                    loading="eager"
+                    class="ep-poster-artwork ep-poster-artwork--character"
+                    src="<%= primaryPlate.image %>"
+                    alt="<%= primaryPlate.imageAlt %>"
+                    width="1400"
+                    height="1360"
+                    fetchpriority="high"
                     referrerpolicy="no-referrer"
                   >
-                <% } %>
-                <div class="story-media-frame__fallback" aria-hidden="true">
-                  <span class="story-media-frame__monogram"><%= getMonogram(coverStory.title) %></span>
-                  <span class="story-media-frame__caption">Blogify Edition</span>
-                </div>
-              </div>
-            </a>
-
-            <div class="cover-story__content">
-              <div class="story-meta">
-                <% if (coverStory.topic && coverStory.topicSlug) { %>
-                  <a class="story-topic-link" href="/topic/<%= encodeURIComponent(coverStory.topicSlug) %>"><%= coverStory.topic %></a>
-                  <% if (coverDate || coverReadTime) { %>
-                    <span class="story-meta__sep" aria-hidden="true">&middot;</span>
-                  <% } %>
-                <% } %>
-                <% if (coverDate) { %>
-                  <time datetime="<%= new Date(coverStory.createdAt).toISOString() %>"><%= coverDate %></time>
-                <% } %>
-                <% if (coverDate && coverReadTime) { %>
-                  <span class="story-meta__sep" aria-hidden="true">&middot;</span>
-                <% } %>
-                <% if (coverReadTime) { %>
-                  <span><%= coverReadTime %></span>
-                <% } %>
-              </div>
-
-              <h1 class="cover-story__title" id="cover-story-heading">
-                <a href="/blog/<%= coverStory._id %>"><%= coverStory.title %></a>
-              </h1>
-
-              <% if (coverExcerpt) { %>
-                <p class="cover-story__excerpt"><%= coverExcerpt %></p>
-              <% } %>
-
-              <div class="cover-story__byline">
-                <div class="author-byline">
-                  <img
-                    class="author-byline__avatar"
-                    src="<%= getAuthorAvatar(coverStory) %>"
-                    alt="<%= getAuthorName(coverStory) %>"
-                    width="30"
-                    height="30"
-                    data-avatar-image
-                    referrerpolicy="no-referrer"
+                  <svg
+                    class="ep-character-eyes"
+                    viewBox="0 0 1400 1360"
+                    preserveAspectRatio="xMidYMid meet"
+                    aria-hidden="true"
+                    focusable="false"
                   >
-                  <% if (coverAuthorId) { %>
-                    <a class="author-byline__name author-byline__link" href="/user/profile/<%= coverAuthorId %>"><%= getAuthorName(coverStory) %></a>
-                  <% } else { %>
-                    <span class="author-byline__name"><%= getAuthorName(coverStory) %></span>
-                  <% } %>
-                  <% if (isEditorialStory(coverStory)) { %>
-                    <span class="story-meta__sep" aria-hidden="true">&middot;</span>
-                    <span class="editorial-attribution">Editorial Desk</span>
-                  <% } %>
+                    <defs>
+                      <clipPath id="ep-eye-clip-left">
+                        <path data-eye-clip="left" d="M -21,0 Q 0,-15 21,0 Q 0,15 -21,0 Z" />
+                      </clipPath>
+                      <clipPath id="ep-eye-clip-right">
+                        <path data-eye-clip="right" d="M -21,0 Q 0,-15.5 21,0 Q 0,15.5 -21,0 Z" />
+                      </clipPath>
+                    </defs>
+
+                    <g transform="translate(885.5 613.5) rotate(5.5)" data-eye-anchor="left">
+                      <g clip-path="url(#ep-eye-clip-left)">
+                        <path class="ep-eye-sclera" data-eye-sclera="left" d="M -21,0 Q 0,-15 21,0 Q 0,15 -21,0 Z" />
+                        <ellipse class="ep-eye-pupil" data-eye-pupil="left" cx="0" cy="0" rx="9.5" ry="9.2" />
+                      </g>
+                    </g>
+
+                    <g transform="translate(955.5 619.0) rotate(5.5)" data-eye-anchor="right">
+                      <g clip-path="url(#ep-eye-clip-right)">
+                        <path class="ep-eye-sclera" data-eye-sclera="right" d="M -21,0 Q 0,-15.5 21,0 Q 0,15.5 -21,0 Z" />
+                        <ellipse class="ep-eye-pupil" data-eye-pupil="right" cx="0" cy="0" rx="9.5" ry="9.2" />
+                      </g>
+                    </g>
+                  </svg>
                 </div>
-
-                <%- include('./partials/storyActions', { story: coverStory, user: locals.user, variant: 'card' }) %>
-              </div>
-
-              <a class="btn-editorial btn-editorial-primary cover-story__cta" href="/blog/<%= coverStory._id %>">
-                Read Story
-                <span class="cover-story__cta-arrow" aria-hidden="true">&rarr;</span>
-              </a>
-            </div>
-          </article>
-        </div>
-      </section>
-
-      <% if (remainingStories.length > 0) { %>
-        <section class="home-section" id="reading-room" aria-labelledby="reading-room-heading">
-          <div class="page-container">
-            <div class="home-section__header">
-              <div class="editorial-section-heading">
-                <p class="editorial-section-kicker">The Reading Room</p>
-                <h2 class="home-section__title" id="reading-room-heading">Latest Dispatches</h2>
-              </div>
-
-              <nav class="reading-room-controls" aria-label="Browse stories">
-                <div class="folio-tabs">
-                  <a class="folio-tabs__link is-active" href="/" aria-current="page">Latest</a>
-                  <a class="folio-tabs__link" href="/?sort=popular">Popular</a>
-                </div>
-                <a class="read-more-link" href="/search">
-                  Archive search
-                  <span class="read-more-link__arrow" aria-hidden="true">&rarr;</span>
-                </a>
-              </nav>
-            </div>
-
-            <% if (secondaryFeature) { %>
-              <%
-                const secDate = formatDate(secondaryFeature.createdAt);
-                const secReadTime = estimateReadingTime(secondaryFeature.body);
-                const secExcerpt = createExcerpt(secondaryFeature, 210);
-                const secHasImg = hasCoverImage(secondaryFeature);
-                const secAuthorId = getAuthorId(secondaryFeature);
-                const secAlt = secondaryFeature.coverImageAlt || secondaryFeature.title;
-              %>
-              <article class="secondary-feature" data-story-card="<%= secondaryFeature._id %>">
-                <div class="secondary-feature__content">
-                  <div class="story-meta">
-                    <% if (secondaryFeature.topic && secondaryFeature.topicSlug) { %>
-                      <a class="story-topic-link" href="/topic/<%= encodeURIComponent(secondaryFeature.topicSlug) %>"><%= secondaryFeature.topic %></a>
-                      <% if (secDate || secReadTime) { %>
-                        <span class="story-meta__sep" aria-hidden="true">&middot;</span>
-                      <% } %>
-                    <% } %>
-                    <% if (secDate) { %>
-                      <time datetime="<%= new Date(secondaryFeature.createdAt).toISOString() %>"><%= secDate %></time>
-                    <% } %>
-                    <% if (secDate && secReadTime) { %>
-                      <span class="story-meta__sep" aria-hidden="true">&middot;</span>
-                    <% } %>
-                    <% if (secReadTime) { %>
-                      <span><%= secReadTime %></span>
-                    <% } %>
-                  </div>
-
-                  <h3 class="secondary-feature__title">
-                    <a href="/blog/<%= secondaryFeature._id %>"><%= secondaryFeature.title %></a>
-                  </h3>
-
-                  <% if (secExcerpt) { %>
-                    <p class="secondary-feature__excerpt"><%= secExcerpt %></p>
-                  <% } %>
-
-                  <div class="secondary-feature__footer">
-                    <div class="author-byline">
-                      <img
-                        class="author-byline__avatar"
-                        src="<%= getAuthorAvatar(secondaryFeature) %>"
-                        alt="<%= getAuthorName(secondaryFeature) %>"
-                        width="28"
-                        height="28"
-                        data-avatar-image
-                        referrerpolicy="no-referrer"
-                      >
-                      <% if (secAuthorId) { %>
-                        <a class="author-byline__name author-byline__link" href="/user/profile/<%= secAuthorId %>"><%= getAuthorName(secondaryFeature) %></a>
-                      <% } else { %>
-                        <span class="author-byline__name"><%= getAuthorName(secondaryFeature) %></span>
-                      <% } %>
-                      <% if (isEditorialStory(secondaryFeature)) { %>
-                        <span class="story-meta__sep" aria-hidden="true">&middot;</span>
-                        <span class="editorial-attribution">Editorial</span>
-                      <% } %>
-                    </div>
-
-                    <%- include('./partials/storyActions', { story: secondaryFeature, user: locals.user, variant: 'card' }) %>
-                  </div>
-                </div>
-
-                <a
-                  class="secondary-feature__media-link"
-                  href="/blog/<%= secondaryFeature._id %>"
-                  aria-label="Read <%= secondaryFeature.title %>"
-                >
-                  <div class="story-media-frame secondary-feature__frame <%= secHasImg ? '' : 'is-fallback' %>">
-                    <% if (secHasImg) { %>
-                      <img
-                        class="story-media-frame__img"
-                        src="<%= secondaryFeature.coverImageURL %>"
-                        alt="<%= secAlt %>"
-                        data-cover-image
-                        loading="lazy"
-                        referrerpolicy="no-referrer"
-                      >
-                    <% } %>
-                    <div class="story-media-frame__fallback" aria-hidden="true">
-                      <span class="story-media-frame__monogram"><%= getMonogram(secondaryFeature.title) %></span>
-                      <span class="story-media-frame__caption">Blogify Edition</span>
-                    </div>
-                  </div>
-                </a>
-              </article>
-            <% } %>
-
-            <% if (visibleGridStories.length > 0) { %>
-              <div class="reading-grid" data-grid-layout="<%= gridLayoutMode %>">
-                <% visibleGridStories.forEach((blog) => { %>
-                  <%- include('./partials/storyCard', { blog: blog, user: locals.user, showAuthor: true }) %>
-                <% }) %>
-              </div>
-            <% } %>
-
-            <% if (hasMoreArchive) { %>
-              <div class="reading-room__archive-row">
-                <a class="read-more-link" href="/?view=all#reading-room">
-                  Browse full archive (<%= blogList.length %> stories)
-                  <span class="read-more-link__arrow" aria-hidden="true">&rarr;</span>
-                </a>
-              </div>
-            <% } else if (showAll && allGridStories.length > INITIAL_GRID_LIMIT) { %>
-              <div class="reading-room__archive-row">
-                <a class="read-more-link" href="/#reading-room">
-                  Return to curated front page
-                </a>
-              </div>
-            <% } %>
-          </div>
-        </section>
-      <% } %>
-
-      <% if (showHomepagePopular) { %>
-        <section class="home-section" id="popular-highlights" aria-labelledby="popular-highlights-heading">
-          <div class="page-container">
-            <div class="home-section__header">
-              <div class="editorial-section-heading">
-                <p class="editorial-section-kicker">Reader Favorites</p>
-                <h2 class="home-section__title" id="popular-highlights-heading">Popular Stories</h2>
-              </div>
-              <a class="read-more-link" href="/?sort=popular">
-                All popular
-                <span class="read-more-link__arrow" aria-hidden="true">&rarr;</span>
-              </a>
-            </div>
-
-            <div class="popular-editorial-grid">
-              <% homepagePopularItems.forEach((blog, index) => { %>
-                <%
-                  const postDate = formatDate(blog.createdAt);
-                  const postReadTime = estimateReadingTime(blog.body);
-                  const postExcerpt = createExcerpt(blog, 120);
-                  const postHasCover = hasCoverImage(blog);
-                  const postAuthorId = getAuthorId(blog);
-                  const postAlt = blog.coverImageAlt || blog.title;
-                  const rankLabel = String(index + 1).padStart(2, "0");
-                %>
-                <article class="popular-editorial-item" data-story-card="<%= blog._id %>">
-                  <a
-                    class="popular-editorial-item__media-link"
-                    href="/blog/<%= blog._id %>"
-                    aria-label="Read <%= blog.title %>"
-                  >
-                    <div class="story-media-frame popular-editorial-item__frame <%= postHasCover ? '' : 'is-fallback' %>">
-                      <% if (postHasCover) { %>
-                        <img
-                          class="story-media-frame__img"
-                          src="<%= blog.coverImageURL %>"
-                          alt="<%= postAlt %>"
-                          data-cover-image
-                          loading="lazy"
-                          referrerpolicy="no-referrer"
-                        >
-                      <% } %>
-                      <div class="story-media-frame__fallback" aria-hidden="true">
-                        <span class="story-media-frame__monogram"><%= getMonogram(blog.title) %></span>
-                      </div>
-                    </div>
-                  </a>
-
-                  <div class="popular-editorial-item__body">
-                    <div class="story-meta">
-                      <span class="popular-editorial-item__index"><%= rankLabel %></span>
-                      <span class="story-meta__sep" aria-hidden="true">&middot;</span>
-                      <% if (blog.topic && blog.topicSlug) { %>
-                        <a class="story-topic-link" href="/topic/<%= encodeURIComponent(blog.topicSlug) %>"><%= blog.topic %></a>
-                        <% if (postReadTime) { %>
-                          <span class="story-meta__sep" aria-hidden="true">&middot;</span>
-                        <% } %>
-                      <% } %>
-                      <% if (postReadTime) { %>
-                        <span><%= postReadTime %></span>
-                      <% } %>
-                    </div>
-
-                    <h3 class="popular-editorial-item__title">
-                      <a href="/blog/<%= blog._id %>"><%= blog.title %></a>
-                    </h3>
-
-                    <% if (postExcerpt) { %>
-                      <p class="popular-editorial-item__excerpt"><%= postExcerpt %></p>
-                    <% } %>
-
-                    <div class="popular-editorial-item__footer">
-                      <div class="author-byline">
-                        <% if (postAuthorId) { %>
-                          <a class="author-byline__name author-byline__link" href="/user/profile/<%= postAuthorId %>"><%= getAuthorName(blog) %></a>
-                        <% } else { %>
-                          <span class="author-byline__name"><%= getAuthorName(blog) %></span>
-                        <% } %>
-                        <% if (postDate) { %>
-                          <span class="story-meta__sep" aria-hidden="true">&middot;</span>
-                          <time class="editorial-attribution" datetime="<%= new Date(blog.createdAt).toISOString() %>"><%= postDate %></time>
-                        <% } %>
-                      </div>
-
-                      <%- include('./partials/storyActions', { story: blog, user: locals.user, variant: 'card' }) %>
-                    </div>
-                  </div>
-                </article>
-              <% }) %>
-            </div>
-          </div>
-        </section>
-      <% } %>
-    <% } else { %>
-      <section class="home-empty" id="home-empty" aria-labelledby="empty-state-heading">
-        <div class="page-container">
-          <div class="empty-state">
-            <h1 class="empty-state__title" id="empty-state-heading">The archive is open for its first story</h1>
-            <p class="empty-state__description">
-              No stories have been published yet. Blogify welcomes essays, notebooks, and perspectives on any subject.
-            </p>
-            <div class="empty-state__actions">
-              <% if (locals.user) { %>
-                <a class="btn-editorial btn-editorial-primary" href="/blog/add-new">Publish the First Story</a>
               <% } else { %>
-                <a class="btn-editorial btn-editorial-primary" href="/user/signup">Create Account</a>
-                <a class="btn-editorial btn-editorial-secondary" href="/user/signin">Sign in</a>
-              <% } %>
-            </div>
-          </div>
-        </div>
-      </section>
-    <% } %>
-
-    <% if (topicList.length > 0) { %>
-      <section class="home-section" id="explore-topics" aria-labelledby="explore-topics-heading">
-        <div class="page-container">
-          <div class="topic-index-layout">
-            <div class="topic-index-intro">
-              <div class="editorial-section-heading">
-                <p class="editorial-section-kicker">Subject Index</p>
-                <h2 class="home-section__title" id="explore-topics-heading">Explore Topics</h2>
-              </div>
-              <p class="topic-index-intro__lead">
-                Subjects emerge organically from what writers choose to explore. Follow an editorial thread or search the complete archive.
-              </p>
-              <a class="read-more-link" href="/topics">
-                Full topic directory
-                <span class="read-more-link__arrow" aria-hidden="true">&rarr;</span>
-              </a>
-            </div>
-
-            <div class="topic-index-grid">
-              <% topicList.slice(0, 8).forEach((topic, index) => { %>
-                <a class="topic-index-row" href="/topic/<%= encodeURIComponent(topic.slug) %>">
-                  <span class="topic-index-row__left">
-                    <span class="topic-index-row__num"><%= String(index + 1).padStart(2, "0") %></span>
-                    <span class="topic-index-row__name"><%= topic.label %></span>
-                  </span>
-                  <span class="topic-index-row__right">
-                    <span><%= topic.count %> <%= topic.count === 1 ? "story" : "stories" %></span>
-                    <span class="topic-index-row__arrow" aria-hidden="true">&rarr;</span>
-                  </span>
-                </a>
-              <% }) %>
-            </div>
-          </div>
-        </div>
-      </section>
-    <% } %>
-
-    <% if (showWritersDirectory) { %>
-      <section class="home-section" id="writers" aria-labelledby="writers-heading">
-        <div class="page-container">
-          <div class="home-section__header">
-            <div class="editorial-section-heading">
-              <p class="editorial-section-kicker">Contributors</p>
-              <h2 class="home-section__title" id="writers-heading">Writers on Blogify</h2>
-            </div>
-            <p class="home-section__meta">
-              <%= authorList.length %> published <%= authorList.length === 1 ? "author" : "authors" %>
-            </p>
-          </div>
-
-          <div class="writers-directory">
-            <% authorList.forEach((author) => { %>
-              <a class="writer-row" href="/user/profile/<%= author._id %>">
                 <img
-                  class="writer-row__avatar"
-                  src="<%= author.profileImageURL %>"
-                  alt="<%= author.fullName %>"
-                  width="48"
-                  height="48"
-                  data-avatar-image
+                  class="ep-poster-artwork"
+                  src="<%= primaryPlate.image %>"
+                  alt="<%= primaryPlate.imageAlt %>"
+                  fetchpriority="high"
                   referrerpolicy="no-referrer"
                 >
-                <div class="writer-row__info">
-                  <span class="writer-row__role">
-                    <%= author.isEditorialAccount ? "Editorial Desk" : "Independent Writer" %>
-                  </span>
-                  <span class="writer-row__name"><%= author.fullName %></span>
-                  <span class="writer-row__meta">
-                    <%= author.storyCount %> <%= author.storyCount === 1 ? "published story" : "published stories" %>
-                  </span>
-                </div>
-                <span class="writer-row__arrow" aria-hidden="true">&rarr;</span>
-              </a>
-            <% }) %>
-          </div>
-        </div>
-      </section>
-    <% } %>
+              <% } %>
+            </div>
 
-    <section class="closing-invitation" aria-labelledby="closing-invitation-heading">
-      <div class="page-container">
-        <div class="closing-invitation__inner">
-          <div class="closing-invitation__content">
-            <p class="editorial-section-kicker">Open Publishing</p>
-            <h2 class="closing-invitation__title" id="closing-invitation-heading">
-              Every perspective deserves a quiet room <em>to be read.</em>
-            </h2>
-            <p class="closing-invitation__body">
-              Blogify is open to independent writers on every subject &mdash; from design notebooks and field essays to engineering reflections and cultural criticism. Sign in to publish in a calm, focused studio.
-            </p>
-          </div>
+            <div class="ep-hero-copy">
+              <h1 class="ep-hero-copy__title">
+                Thoughts on life, <em>written by people living it.</em>
+              </h1>
+              <p class="ep-hero-copy__subtitle">
+                An open community journal for essays, quiet questions, and personal reflections.
+              </p>
+            </div>
 
-          <div class="closing-invitation__actions">
-            <a class="btn-editorial btn-editorial-accent btn-editorial-lg" href="<%= writeHref %>">
-              Start Writing
-            </a>
-            <% if (locals.user) { %>
-              <a class="read-more-link" href="/user/dashboard">
-                Your dashboard
-                <span class="read-more-link__arrow" aria-hidden="true">&rarr;</span>
+            <nav class="ep-poster-portals" aria-label="Explore and write">
+              <a
+                class="ep-poster-portal ep-poster-portal--explore"
+                href="/explore"
+                data-poster-portal="explore"
+              >
+                <span class="ep-poster-portal__art" aria-hidden="true">
+                  <svg
+                    class="ep-portal-svg ep-portal-svg--explore"
+                    viewBox="0 0 180 144"
+                    fill="none"
+                    xmlns="http://www.w3.org/2000/svg"
+                    focusable="false"
+                  >
+                    <!-- Sweeping ink horizon arc echoing the character's overhead curve -->
+                    <path
+                      class="ep-portal-svg__arc"
+                      d="M 14 78 Q 90 10 166 74"
+                      stroke="currentColor"
+                      stroke-width="1.25"
+                      stroke-linecap="round"
+                    />
+                    <path
+                      class="ep-portal-svg__arc-dash"
+                      d="M 38 66 Q 90 26 142 64"
+                      stroke="currentColor"
+                      stroke-width="0.9"
+                      stroke-dasharray="2.5 5"
+                      stroke-linecap="round"
+                      opacity="0.55"
+                    />
+
+                    <!-- Wandering compass star floating above the open folio -->
+                    <g class="ep-portal-svg__star">
+                      <path
+                        d="M 90 15 C 92.4 30 97.6 37.6 115 41 C 97.6 44.4 92.4 52 90 67 C 87.6 52 82.4 44.4 65 41 C 82.4 37.6 87.6 30 90 15 Z"
+                        fill="currentColor"
+                      />
+                      <circle class="ep-portal-svg__pupil" cx="90" cy="41" r="2.7" fill="var(--color-bg)" />
+                      <path
+                        d="M 79 30 L 82.5 33.5 M 101 30 L 97.5 33.5 M 79 52 L 82.5 48.5 M 101 52 L 97.5 48.5"
+                        stroke="currentColor"
+                        stroke-width="1.15"
+                        stroke-linecap="round"
+                      />
+                    </g>
+
+                    <!-- Tiny drifting ink stars -->
+                    <circle cx="48" cy="40" r="1.6" fill="currentColor" opacity="0.7" />
+                    <circle cx="133" cy="36" r="1.4" fill="currentColor" opacity="0.55" />
+                    <circle cx="147" cy="51" r="1.1" fill="currentColor" opacity="0.45" />
+
+                    <!-- Woodcut open folio with cream-on-black interior contour engravings -->
+                    <g class="ep-portal-svg__book">
+                      <!-- Left page silhouette -->
+                      <path
+                        d="M 88 84 C 68 75 43 76 24 85 L 18 122 C 40 113 66 114 88 125 Z"
+                        fill="currentColor"
+                      />
+                      <!-- Right page silhouette -->
+                      <path
+                        d="M 92 84 C 112 75 137 76 156 85 L 162 122 C 140 113 114 114 92 125 Z"
+                        fill="currentColor"
+                      />
+                      <!-- Spine base notch -->
+                      <path
+                        d="M 88 125 Q 90 128 92 125 L 92 84 Q 90 86.5 88 84 Z"
+                        fill="currentColor"
+                      />
+                      <!-- Fine cream woodcut lines carved inside left page -->
+                      <path
+                        d="M 33 93 C 49 88 66 88.5 81 94"
+                        stroke="var(--color-bg)"
+                        stroke-width="1.35"
+                        stroke-linecap="round"
+                      />
+                      <path
+                        d="M 31 102 C 47 97.5 64 98 79 103.5"
+                        stroke="var(--color-bg)"
+                        stroke-width="1.2"
+                        stroke-linecap="round"
+                        opacity="0.88"
+                      />
+                      <path
+                        d="M 29 111 C 43 107.5 57 108 70 112"
+                        stroke="var(--color-bg)"
+                        stroke-width="1.15"
+                        stroke-linecap="round"
+                        opacity="0.78"
+                      />
+                      <!-- Fine cream woodcut lines carved inside right page -->
+                      <path
+                        d="M 99 94 C 114 88.5 131 88 147 93"
+                        stroke="var(--color-bg)"
+                        stroke-width="1.35"
+                        stroke-linecap="round"
+                      />
+                      <path
+                        d="M 101 103.5 C 116 98 133 97.5 149 102"
+                        stroke="var(--color-bg)"
+                        stroke-width="1.2"
+                        stroke-linecap="round"
+                        opacity="0.88"
+                      />
+                      <path
+                        d="M 103 112 C 117 107.5 132 107 146 110.5"
+                        stroke="var(--color-bg)"
+                        stroke-width="1.15"
+                        stroke-linecap="round"
+                        opacity="0.78"
+                      />
+                      <!-- Crisp lower page-stack hairline -->
+                      <path
+                        d="M 22 128 C 44 120 69 121 90 132 C 111 121 136 120 158 128"
+                        stroke="currentColor"
+                        stroke-width="1.35"
+                        stroke-linecap="round"
+                      />
+                    </g>
+                  </svg>
+                </span>
+                <span class="ep-poster-portal__text">
+                  <span class="ep-poster-portal__title">Explore</span>
+                  <svg
+                    class="ep-poster-portal__rule"
+                    viewBox="0 0 120 10"
+                    fill="none"
+                    aria-hidden="true"
+                    focusable="false"
+                  >
+                    <path
+                      d="M 3 7 Q 42 1.5 84 6.5 Q 103 8.5 117 3.5"
+                      stroke="currentColor"
+                      stroke-width="1.45"
+                      stroke-linecap="round"
+                    />
+                  </svg>
+                  <span class="ep-poster-portal__caption">Read everyday thoughts</span>
+                </span>
               </a>
-            <% } else { %>
-              <a class="read-more-link" href="/user/signup">
-                Create an account
-                <span class="read-more-link__arrow" aria-hidden="true">&rarr;</span>
+
+              <a
+                class="ep-poster-portal ep-poster-portal--write"
+                href="<%= locals.user ? '/blog/add-new' : '/user/signup?next=%2Fblog%2Fadd-new' %>"
+                data-poster-portal="write"
+              >
+                <span class="ep-poster-portal__art" aria-hidden="true">
+                  <svg
+                    class="ep-portal-svg ep-portal-svg--write"
+                    viewBox="0 0 180 144"
+                    fill="none"
+                    xmlns="http://www.w3.org/2000/svg"
+                    focusable="false"
+                  >
+                    <!-- Delicate contemplation arc above the pen -->
+                    <path
+                      class="ep-portal-svg__arc-dash"
+                      d="M 26 68 Q 46 32 84 28"
+                      stroke="currentColor"
+                      stroke-width="0.95"
+                      stroke-dasharray="2.5 5"
+                      stroke-linecap="round"
+                      opacity="0.55"
+                    />
+                    <circle cx="34" cy="48" r="1.4" fill="currentColor" opacity="0.55" />
+                    <circle cx="52" cy="31" r="1.7" fill="currentColor" opacity="0.7" />
+
+                    <!-- Unspooling calligraphic ink ribbon along the base -->
+                    <path
+                      class="ep-portal-svg__ribbon-base"
+                      d="M 16 119 C 42 130 62 110 82 114 C 106 119 132 127 164 108"
+                      stroke="currentColor"
+                      stroke-width="1.5"
+                      stroke-linecap="round"
+                    />
+                    <path
+                      class="ep-portal-svg__ribbon-accent"
+                      d="M 16 119 C 42 130 62 110 82 114 C 106 119 132 127 164 108"
+                      stroke="var(--color-accent)"
+                      stroke-width="1.85"
+                      stroke-linecap="round"
+                    />
+
+                    <!-- Suspended ink droplet near the nib point -->
+                    <path
+                      class="ep-portal-svg__drop"
+                      d="M 60 112 C 60 112 55.8 118.4 55.8 121.2 C 55.8 123.5 57.7 125.4 60 125.4 C 62.3 125.4 64.2 123.5 64.2 121.2 C 64.2 118.4 60 112 60 112 Z"
+                      fill="currentColor"
+                    />
+
+                    <!-- Sculptural woodcut dip-pen nib & holder poised to write -->
+                    <g class="ep-portal-svg__nib">
+                      <!-- Nib body (tip at 67,108 extending cleanly toward upper-right) -->
+                      <path
+                        d="M 67 108 C 72 95 79 81 86 73 L 106 58 L 122 74 L 105 92 C 97 99 81 104 67 108 Z"
+                        fill="currentColor"
+                      />
+                      <!-- Tapered wooden pen handle rising smoothly into the margin -->
+                      <path
+                        d="M 109 55 L 147 17 C 151 13 157 14 160 17 C 163 20 164 26 160 30 L 125 71 Z"
+                        fill="currentColor"
+                      />
+                      <!-- Cream woodcut collar separator -->
+                      <path
+                        d="M 107 57 L 123 73"
+                        stroke="var(--color-bg)"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                      />
+                      <!-- Cream woodcut ink slit & breather eye carved into the nib -->
+                      <path
+                        d="M 69 106 L 91 84"
+                        stroke="var(--color-bg)"
+                        stroke-width="1.5"
+                        stroke-linecap="round"
+                      />
+                      <circle cx="94" cy="81" r="3.4" fill="var(--color-bg)" />
+                      <!-- Cream interior contour flute lines (matching the character's engraving style) -->
+                      <path
+                        d="M 85 78 C 91 73 98 68 103 65"
+                        stroke="var(--color-bg)"
+                        stroke-width="1.15"
+                        stroke-linecap="round"
+                        opacity="0.82"
+                      />
+                      <path
+                        d="M 121 51 L 149 23"
+                        stroke="var(--color-bg)"
+                        stroke-width="1.2"
+                        stroke-linecap="round"
+                        opacity="0.72"
+                      />
+                      <path
+                        d="M 128 57 L 154 31"
+                        stroke="var(--color-bg)"
+                        stroke-width="1"
+                        stroke-linecap="round"
+                        opacity="0.55"
+                      />
+                    </g>
+                  </svg>
+                </span>
+                <span class="ep-poster-portal__text">
+                  <span class="ep-poster-portal__title">Write</span>
+                  <svg
+                    class="ep-poster-portal__rule"
+                    viewBox="0 0 120 10"
+                    fill="none"
+                    aria-hidden="true"
+                    focusable="false"
+                  >
+                    <path
+                      d="M 4 6.5 Q 46 2 88 7 Q 105 8.5 117 3.5"
+                      stroke="currentColor"
+                      stroke-width="1.45"
+                      stroke-linecap="round"
+                    />
+                  </svg>
+                  <span class="ep-poster-portal__caption"><%= locals.user ? 'Open your notebook' : 'Leave a thought behind' %></span>
+                </span>
               </a>
-            <% } %>
-          </div>
+            </nav>
+          </section>
         </div>
       </div>
-    </section>
+    <% } %>
   </main>
 
   <%- include('./partials/footer') %>
   <%- include('./partials/script') %>
+  <script src="/js/character-eyes.js" defer></script>
 </body>
 </html>

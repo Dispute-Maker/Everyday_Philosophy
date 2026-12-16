@@ -49,7 +49,7 @@ async function seedEditorialContent({ quiet = false } = {}) {
 
   if (!quiet) {
     console.log(
-      `[Blogify Seed] Mode=${storageMode} | Publisher="${editorialAccount.fullName}" | Inserted=${inserted} | AlreadyPresent=${skipped}`
+      `[Everyday Philosophy Seed] Mode=${storageMode} | Publisher="${editorialAccount.fullName}" | Inserted=${inserted} | AlreadyPresent=${skipped}`
     );
   }
 

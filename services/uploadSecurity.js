@@ -36,6 +36,23 @@ function cleanupUploadedFile(file) {
   }
 }
 
+function cleanupUploadedUrl(publicUrl) {
+  if (typeof publicUrl !== "string" || !publicUrl.startsWith("/uploads/")) {
+    return;
+  }
+  const fileName = path.basename(publicUrl);
+  if (!fileName || fileName === ".gitkeep") return;
+  const candidatePath = path.resolve(UPLOADS_DIR, fileName);
+  if (!isConfinedToUploadsDir(candidatePath)) return;
+  try {
+    if (fs.existsSync(candidatePath)) {
+      fs.unlinkSync(candidatePath);
+    }
+  } catch (err) {
+    console.warn("[Blogify] Unable to clean up previous upload:", err.message);
+  }
+}
+
 function detectImageSignature(buffer) {
   if (!Buffer.isBuffer(buffer) || buffer.length < 12) return null;
 
@@ -186,6 +203,7 @@ module.exports = {
   UPLOADS_DIR,
   createImageUploadMiddleware,
   cleanupUploadedFile,
+  cleanupUploadedUrl,
   verifyUploadedImageFile,
   detectImageSignature,
 };

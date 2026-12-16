@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" width="1200" height="900" role="img" aria-label="Conceptual illustration of a tall architectural arch and brass balance scale weighing a single sage leaf against a stack of city towers">
+  <defs>
+    <filter id="grainScale" x="0%" y="0%" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.7" numOctaves="3" stitchTiles="stitch" result="noise"/>
+      <feColorMatrix type="saturate" values="0" in="noise" result="grayNoise"/>
+      <feComponentTransfer in="grayNoise" result="softNoise">
+        <feFuncA type="table" tableValues="0 0.055"/>
+      </feComponentTransfer>
+      <feBlend mode="multiply" in="SourceGraphic" in2="softNoise"/>
+    </filter>
+  </defs>
+
+  <g filter="url(#grainScale)">
+    <rect width="1200" height="900" fill="#F6F2EA"/>
+    <rect x="44" y="44" width="1112" height="812" fill="none" stroke="#1B1B18" stroke-opacity="0.12" stroke-width="1.5"/>
+
+    <!-- Monumental Prussian blue architectural arch -->
+    <path d="M292 786 V 408 A 308 308 0 0 1 908 408 V 786 Z" fill="#1E4D7B"/>
+    <path d="M342 786 V 414 A 258 258 0 0 1 858 414 V 786 Z" fill="#EFE9DC"/>
+
+    <!-- Warm ochre sun behind balance fulcrum -->
+    <circle cx="600" cy="290" r="88" fill="#C4832A" fill-opacity="0.88"/>
+    <circle cx="600" cy="290" r="126" fill="none" stroke="#C4832A" stroke-opacity="0.34" stroke-width="1.5" stroke-dasharray="5 7"/>
+
+    <!-- Horizon plinth -->
+    <rect x="136" y="754" width="928" height="34" fill="#1B1B18" fill-opacity="0.88"/>
+    <rect x="210" y="724" width="780" height="30" fill="#DDD3C0" stroke="#1B1B18" stroke-opacity="0.2" stroke-width="1.5"/>
+
+    <!-- Central balance column -->
+    <rect x="593" y="294" width="14" height="430" fill="#1B1B18"/>
+    <polygon points="546,724 654,724 624,686 576,686" fill="#1B1B18"/>
+    <circle cx="600" cy="290" r="13" fill="#FAF7F2" stroke="#1B1B18" stroke-width="3"/>
+
+    <!-- Slightly tilted beam (leaf outweighs the loud tower!) -->
+    <g transform="rotate(-7, 600, 290)">
+      <rect x="280" y="285" width="640" height="10" rx="5" fill="#1B1B18"/>
+      <circle cx="294" cy="290" r="7" fill="#C4832A"/>
+      <circle cx="906" cy="290" r="7" fill="#C4832A"/>
+    </g>
+
+    <!-- Left pan (lower — heavier): Quiet sage leaf & glowing vermilion seed -->
+    <g transform="translate(296, 326)">
+      <line x1="0" y1="0" x2="-74" y2="210" stroke="#1B1B18" stroke-opacity="0.65" stroke-width="2"/>
+      <line x1="0" y1="0" x2="74" y2="210" stroke="#1B1B18" stroke-opacity="0.65" stroke-width="2"/>
+      <path d="M-92 210 H92 C80 242, -80 242, -92 210 Z" fill="#C4832A" stroke="#1B1B18" stroke-width="2"/>
+      <!-- Delicate sage botanical leaf resting on pan -->
+      <path d="M-46 206 C-34 148, 22 118, 56 114 C48 164, 14 202, -46 206 Z" fill="#5E7259" stroke="#1B1B18" stroke-opacity="0.3" stroke-width="1.5"/>
+      <path d="M-44 204 C-12 174, 18 148, 46 122" fill="none" stroke="#F6F2EA" stroke-width="2" stroke-linecap="round"/>
+      <circle cx="-18" cy="192" r="9" fill="#B84A32"/>
+    </g>
+
+    <!-- Right pan (higher — lighter): Miniature crowded city towers & ladder -->
+    <g transform="translate(904, 252)">
+      <line x1="0" y1="0" x2="-74" y2="210" stroke="#1B1B18" stroke-opacity="0.65" stroke-width="2"/>
+      <line x1="0" y1="0" x2="74" y2="210" stroke="#1B1B18" stroke-opacity="0.65" stroke-width="2"/>
+      <path d="M-92 210 H92 C80 242, -80 242, -92 210 Z" fill="#C4832A" stroke="#1B1B18" stroke-width="2"/>
+      <!-- Architectural towers on pan -->
+      <rect x="-54" y="138" width="28" height="72" fill="#1E4D7B"/>
+      <rect x="-22" y="102" width="38" height="108" fill="#1B1B18"/>
+      <rect x="20" y="148" width="34" height="62" fill="#5E7259"/>
+      <!-- Tiny illuminated windows -->
+      <g fill="#F6F2EA">
+        <rect x="-12" y="118" width="6" height="9"/>
+        <rect x="0" y="118" width="6" height="9"/>
+        <rect x="-12" y="138" width="6" height="9"/>
+        <rect x="0" y="138" width="6" height="9"/>
+        <rect x="-12" y="158" width="6" height="9"/>
+        <rect x="-44" y="152" width="6" height="8"/>
+        <rect x="32" y="162" width="6" height="8"/>
+      </g>
+    </g>
+
+    <!-- Contemplative human figure standing quietly beside the scale -->
+    <g transform="translate(506, 636)">
+      <circle cx="0" cy="-26" r="13" fill="#1B1B18"/>
+      <path d="M-20 88 L-12 -8 C-10 -14, 10 -14, 12 -8 L22 88 Z" fill="#1B1B18"/>
+      <path d="M-6 -6 L16 20" stroke="#B84A32" stroke-width="5" stroke-linecap="round"/>
+    </g>
+  </g>
+</svg>

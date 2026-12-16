@@ -1,4 +1,5 @@
 <%
+  const isEdit = mode === "edit" && blog && blog._id;
   const initialTitle =
     typeof formValues === "object" && formValues && typeof formValues.title === "string"
       ? formValues.title
@@ -11,12 +12,29 @@
     typeof formValues === "object" && formValues && typeof formValues.topic === "string"
       ? formValues.topic
       : "";
-  const initialTags =
-    typeof formValues === "object" && formValues && typeof formValues.tags === "string"
-      ? formValues.tags
-      : "";
+  const currentStatus =
+    typeof formValues === "object" && formValues && formValues.status === "draft"
+      ? "draft"
+      : "published";
+  const isCurrentlyPublished = isEdit && currentStatus !== "draft";
+  const initialCoverUrl =
+    typeof existingCoverUrl === "string" ? existingCoverUrl.trim() : "";
+
+  const formAction = isEdit ? `/blog/${blog._id}/edit` : "/blog";
+  const backHref = isEdit ? "/user/dashboard" : "/explore";
+  const backLabel = isEdit ? "Back to My Writings" : "Back to Explore";
+  const pageHeading = isEdit
+    ? isCurrentlyPublished
+      ? "Edit Writing"
+      : "Continue Draft"
+    : "Write";
+  const publishLabel = isCurrentlyPublished ? "Save Changes" : "Publish";
+  const draftLabel = isCurrentlyPublished ? "Move to Draft" : "Save Draft";
+
   const authorName =
-    locals.user && locals.user.fullName ? locals.user.fullName : "Blogify Writer";
+    locals.user && locals.user.fullName
+      ? locals.user.fullName
+      : "Everyday Philosophy Writer";
   const authorAvatar =
     locals.user && locals.user.profileImageURL
       ? locals.user.profileImageURL
@@ -26,7 +44,7 @@
 <html lang="en">
 <head>
   <%- include('./partials/head') %>
-  <title>Write a Story — Blogify</title>
+  <title><%= pageHeading %> — Everyday Philosophy</title>
 </head>
 
 <body class="studio-page">
@@ -35,16 +53,16 @@
   <main class="studio-main">
     <header class="studio-header">
       <div class="page-container page-container--prose">
-        <a class="article-back-link" href="/">
+        <a class="article-back-link" href="<%= backHref %>">
           <span class="article-back-link__arrow" aria-hidden="true">&larr;</span>
-          Back to all stories
+          <%= backLabel %>
         </a>
 
         <div class="studio-header__row">
           <div class="studio-header__intro">
-            <h1 class="studio-header__title">Write a Story</h1>
+            <h1 class="studio-header__title"><%= pageHeading %></h1>
             <p class="studio-header__subtitle">
-              Compose in a quiet editorial space and preview your piece before publishing.
+              A quiet page for reflections, observations, and questions worth sitting with.
             </p>
           </div>
 
@@ -75,9 +93,18 @@
             <button
               type="submit"
               form="story-editor-form"
+              class="btn-editorial btn-editorial-secondary"
+              data-submit-intent="draft"
+              data-draft-btn
+            ><%= draftLabel %></button>
+
+            <button
+              type="submit"
+              form="story-editor-form"
               class="btn-editorial btn-editorial-primary"
+              data-submit-intent="published"
               data-publish-btn
-            >Publish Story</button>
+            ><%= publishLabel %></button>
           </div>
         </div>
       </div>
@@ -94,12 +121,27 @@
 
         <form
           id="story-editor-form"
-          action="/blog"
+          action="<%= formAction %>"
           method="post"
           enctype="multipart/form-data"
           data-studio-form
+          data-existing-cover="<%= initialCoverUrl %>"
+          data-publish-busy="<%= isCurrentlyPublished ? 'Saving…' : 'Publishing…' %>"
           novalidate
         >
+          <input
+            type="hidden"
+            name="intent"
+            value="<%= isCurrentlyPublished ? 'published' : 'published' %>"
+            data-intent-input
+          >
+          <input
+            type="hidden"
+            name="removeCoverImage"
+            value="0"
+            data-cover-remove-flag
+          >
+
           <section
             id="panel-write"
             class="studio-panel"
@@ -109,7 +151,7 @@
           >
             <div class="studio-field">
               <div class="studio-field__header">
-                <label for="title" class="editorial-label">Story Title</label>
+                <label for="title" class="editorial-label">Title</label>
                 <span class="studio-field__counter" data-title-count>0 / 160 characters</span>
               </div>
               <input
@@ -118,72 +160,79 @@
                 id="title"
                 name="title"
                 value="<%= initialTitle %>"
-                placeholder="Give your story a clear, memorable headline"
+                placeholder="Begin with a title or question"
                 aria-describedby="titleHint titleError"
                 autocomplete="off"
                 required
               >
               <p id="titleHint" class="editorial-help">
-                Aim for a concise editorial headline that frames your central idea.
+                A clear headline or simple question that opens your reflection.
               </p>
               <p id="titleError" class="studio-field__error" role="alert" data-title-error hidden></p>
             </div>
 
-            <div class="studio-meta-grid">
-              <div class="studio-field studio-field--compact">
-                <div class="studio-field__header">
-                  <label for="topic" class="editorial-label">Topic</label>
-                  <span class="studio-field__counter">Optional</span>
-                </div>
-                <input
-                  type="text"
-                  class="editorial-input"
-                  id="topic"
-                  name="topic"
-                  list="topic-suggestions"
-                  value="<%= initialTopic %>"
-                  maxlength="40"
-                  placeholder="e.g. Technology, Design, Culture, Essays"
-                  aria-describedby="topicHint"
-                  autocomplete="off"
-                >
-                <datalist id="topic-suggestions">
-                  <option value="Essays"></option>
-                  <option value="Technology"></option>
-                  <option value="Design"></option>
-                  <option value="Engineering"></option>
-                  <option value="Culture"></option>
-                  <option value="Science"></option>
-                  <option value="Productivity"></option>
-                  <option value="Travel"></option>
-                  <option value="Books"></option>
-                  <option value="Life"></option>
-                </datalist>
-                <p id="topicHint" class="editorial-help">
-                  Type any topic you like, or leave blank.
-                </p>
+            <div class="studio-field">
+              <div class="studio-field__header">
+                <label for="body" class="editorial-label">Writing</label>
+                <span class="studio-field__counter">Separate paragraphs with a blank line</span>
               </div>
 
-              <div class="studio-field studio-field--compact">
-                <div class="studio-field__header">
-                  <label for="tags" class="editorial-label">Tags</label>
-                  <span class="studio-field__counter">Optional &middot; Up to 5</span>
+              <div class="studio-editor-surface notebook-surface">
+                <textarea
+                  class="studio-body-textarea notebook-textarea"
+                  id="body"
+                  name="body"
+                  rows="14"
+                  placeholder="Write what you have been noticing, questioning, or living through..."
+                  aria-describedby="bodyHint bodyError"
+                  required
+                ><%= initialBody %></textarea>
+
+                <div class="studio-metrics-bar" aria-live="polite">
+                  <div class="studio-metrics-bar__stats">
+                    <span data-word-count>0 words</span>
+                    <span class="story-meta__sep" aria-hidden="true">&middot;</span>
+                    <span data-paragraph-count>0 paragraphs</span>
+                    <span class="story-meta__sep" aria-hidden="true">&middot;</span>
+                    <span data-reading-time>0 min read</span>
+                  </div>
+                  <span id="bodyHint">Save a private draft anytime</span>
                 </div>
-                <input
-                  type="text"
-                  class="editorial-input"
-                  id="tags"
-                  name="tags"
-                  value="<%= initialTags %>"
-                  maxlength="160"
-                  placeholder="e.g. typography, web, reflection"
-                  aria-describedby="tagsHint"
-                  autocomplete="off"
-                >
-                <p id="tagsHint" class="editorial-help">
-                  Comma-separated keywords to help readers discover your piece.
-                </p>
               </div>
+
+              <p id="bodyError" class="studio-field__error" role="alert" data-body-error hidden></p>
+            </div>
+
+            <div class="studio-field studio-field--compact">
+              <div class="studio-field__header">
+                <label for="topic" class="editorial-label">Writing Theme</label>
+                <span class="studio-field__counter">Optional</span>
+              </div>
+              <input
+                type="text"
+                class="editorial-input"
+                id="topic"
+                name="topic"
+                list="topic-suggestions"
+                value="<%= initialTopic %>"
+                maxlength="40"
+                placeholder="e.g. Everyday Life, Relationships & People, Open Questions"
+                aria-describedby="topicHint"
+                autocomplete="off"
+              >
+              <datalist id="topic-suggestions">
+                <option value="Everyday Life"></option>
+                <option value="Relationships & People"></option>
+                <option value="Thoughts & Emotions"></option>
+                <option value="Identity & Self"></option>
+                <option value="Purpose & Growth"></option>
+                <option value="Choices & Freedom"></option>
+                <option value="Open Questions"></option>
+                <option value="Observations"></option>
+              </datalist>
+              <p id="topicHint" class="editorial-help">
+                Pick a theme or enter your own subject.
+              </p>
             </div>
 
             <div class="studio-field">
@@ -206,7 +255,8 @@
                 data-cover-dropzone
                 role="button"
                 tabindex="0"
-                aria-label="Upload cover image. Click or drag and drop an image file."
+                aria-label="Upload optional cover image. Click or drag and drop an image file."
+                <%= initialCoverUrl ? "hidden" : "" %>
               >
                 <span class="studio-dropzone__icon" aria-hidden="true">
                   <svg
@@ -224,23 +274,26 @@
                     <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"></path>
                   </svg>
                 </span>
-                <p class="studio-dropzone__title">Add a cover photograph</p>
+                <p class="studio-dropzone__title">Add an optional cover image</p>
                 <p id="coverImageHint" class="studio-dropzone__hint">
                   Drag and drop an image here, or click to browse (JPG, PNG, WebP, GIF up to 8 MB).
                 </p>
               </div>
 
-              <div class="studio-cover-preview" data-cover-preview hidden>
+              <div class="studio-cover-preview" data-cover-preview <%= initialCoverUrl ? "" : "hidden" %>>
                 <div class="studio-cover-preview__media">
                   <img
                     class="studio-cover-preview__img"
+                    <% if (initialCoverUrl) { %>src="<%= initialCoverUrl %>"<% } %>
                     alt="Selected cover image preview"
                     data-cover-preview-img
                   >
                 </div>
                 <div class="studio-cover-preview__bar">
                   <div class="studio-cover-preview__info">
-                    <span class="studio-cover-preview__name" data-cover-filename></span>
+                    <span class="studio-cover-preview__name" data-cover-filename>
+                      <%= initialCoverUrl ? "Current cover image" : "" %>
+                    </span>
                     <span class="studio-cover-preview__size" data-cover-filesize></span>
                   </div>
                   <div class="studio-cover-preview__actions">
@@ -266,74 +319,6 @@
                 hidden
               ></p>
             </div>
-
-            <div class="studio-field">
-              <div class="studio-field__header">
-                <label for="body" class="editorial-label">Story Body</label>
-                <span class="studio-field__counter">Separate paragraphs with a blank line</span>
-              </div>
-
-              <div class="studio-editor-surface">
-                <div class="studio-toolbar" role="toolbar" aria-label="Plain-text formatting helpers">
-                  <div class="studio-toolbar__group">
-                    <button
-                      type="button"
-                      class="studio-toolbar__btn"
-                      data-format-action="paragraph"
-                      title="Insert paragraph break"
-                    >Paragraph</button>
-                    <button
-                      type="button"
-                      class="studio-toolbar__btn"
-                      data-format-action="divider"
-                      title="Insert typographic section break"
-                    >Section break</button>
-                    <button
-                      type="button"
-                      class="studio-toolbar__btn"
-                      data-format-action="bullet"
-                      title="Format as bullet item"
-                    >Bullet</button>
-                    <button
-                      type="button"
-                      class="studio-toolbar__btn"
-                      data-format-action="numbered"
-                      title="Format as numbered item"
-                    >Numbered</button>
-                    <button
-                      type="button"
-                      class="studio-toolbar__btn"
-                      data-format-action="quote"
-                      title="Wrap as quotation"
-                    >Quote</button>
-                  </div>
-                  <span class="studio-toolbar__note">Plain text</span>
-                </div>
-
-                <textarea
-                  class="studio-body-textarea"
-                  id="body"
-                  name="body"
-                  rows="12"
-                  placeholder="Begin writing your story..."
-                  aria-describedby="bodyHint bodyError"
-                  required
-                ><%= initialBody %></textarea>
-
-                <div class="studio-metrics-bar" aria-live="polite">
-                  <div class="studio-metrics-bar__stats">
-                    <span data-word-count>0 words</span>
-                    <span class="story-meta__sep" aria-hidden="true">&middot;</span>
-                    <span data-paragraph-count>0 paragraphs</span>
-                    <span class="story-meta__sep" aria-hidden="true">&middot;</span>
-                    <span data-reading-time>0 min read</span>
-                  </div>
-                  <span id="bodyHint">Stored as clean plain text</span>
-                </div>
-              </div>
-
-              <p id="bodyError" class="studio-field__error" role="alert" data-body-error hidden></p>
-            </div>
           </section>
 
           <section
@@ -345,21 +330,21 @@
             hidden
           >
             <div class="studio-preview-banner">
-              <span>Live preview &mdash; your story is not published until you click Publish Story.</span>
+              <span>Reading preview &mdash; save as a draft or publish whenever you are ready.</span>
               <button
                 type="button"
                 class="btn-editorial btn-editorial-ghost btn-editorial-sm"
                 data-mode-tab="write"
-              >Return to editor</button>
+              >Return to notebook</button>
             </div>
 
-            <article class="studio-preview-card" aria-label="Story preview">
+            <article class="studio-preview-card" aria-label="Writing preview">
               <p class="article-topic-kicker" data-preview-topic-wrap hidden>
                 <span class="story-topic-link" data-preview-topic></span>
               </p>
 
               <h2 class="studio-preview__title is-placeholder" data-preview-title>
-                Untitled story
+                Untitled writing
               </h2>
 
               <div class="studio-preview__byline">
@@ -383,18 +368,19 @@
                 </div>
               </div>
 
-              <div class="studio-preview__cover">
+              <div class="studio-preview__cover" data-preview-cover-wrap>
                 <div
-                  class="story-media-frame article-cover__frame is-fallback"
+                  class="story-media-frame article-cover__frame <%= initialCoverUrl ? '' : 'is-fallback' %>"
                   data-preview-media-frame
                 >
                   <img
                     class="story-media-frame__img"
+                    <% if (initialCoverUrl) { %>src="<%= initialCoverUrl %>"<% } %>
                     alt="Cover image preview"
                     data-preview-media-img
                   >
                   <div class="story-media-frame__fallback" aria-hidden="true">
-                    <span class="story-media-frame__monogram" data-preview-monogram>B</span>
+                    <span class="story-media-frame__monogram" data-preview-monogram>E</span>
                     <span class="story-media-frame__caption">No cover image selected</span>
                   </div>
                 </div>
@@ -402,28 +388,30 @@
 
               <div class="article-prose" data-preview-prose>
                 <p class="studio-preview__empty">
-                  Nothing written yet. Switch back to Write to start composing your story.
+                  Nothing written yet. Return to Write to begin your page.
                 </p>
-              </div>
-
-              <div class="article-tags" data-preview-tags-wrap hidden>
-                <span class="article-tags__label">Tagged</span>
-                <div class="article-tags__list" data-preview-tags></div>
               </div>
             </article>
           </section>
 
           <div class="studio-footer-bar">
             <p class="studio-footer-bar__meta">
-              Publishing as <strong><%= authorName %></strong>
+              Writing as <strong><%= authorName %></strong>
             </p>
             <div class="studio-footer-bar__actions">
-              <a class="btn-editorial btn-editorial-secondary" href="/">Cancel</a>
+              <a class="btn-editorial btn-editorial-ghost" href="<%= backHref %>">Cancel</a>
+              <button
+                type="submit"
+                class="btn-editorial btn-editorial-secondary"
+                data-submit-intent="draft"
+                data-draft-btn
+              ><%= draftLabel %></button>
               <button
                 type="submit"
                 class="btn-editorial btn-editorial-primary"
+                data-submit-intent="published"
                 data-publish-btn
-              >Publish Story</button>
+              ><%= publishLabel %></button>
             </div>
           </div>
         </form>

@@ -7,12 +7,18 @@
     typeof formValues === "object" && formValues && typeof formValues.email === "string"
       ? formValues.email
       : "";
+  const safeNext =
+    typeof nextUrl === "string" && nextUrl.startsWith("/") ? nextUrl : "/explore";
+  const signinHref =
+    safeNext && safeNext !== "/explore"
+      ? `/user/signin?next=${encodeURIComponent(safeNext)}`
+      : "/user/signin";
 %>
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <%- include('./partials/head') %>
-  <title>Create Account — Blogify</title>
+  <title>Create Account — Everyday Philosophy</title>
 </head>
 
 <body class="editorial-page">
@@ -23,25 +29,32 @@
       <div class="page-container">
         <div class="auth-card">
           <header class="auth-card__header">
-            <p class="auth-card__kicker">Join the Journal</p>
+            <p class="auth-card__kicker">Join the Reading Room</p>
             <h1 class="auth-card__title" id="signup-heading">Create your account</h1>
             <p class="auth-card__subtitle">
-              Publish stories, build your author archive, and participate in reader conversations.
+              Read community reflections, keep drafts, and publish your own thoughts on life.
             </p>
           </header>
 
           <form action="/user/signup" method="post">
+            <input type="hidden" name="next" value="<%= safeNext %>">
+
             <div class="editorial-form-group">
-              <label for="fullName" class="editorial-label">Full Name</label>
+              <label for="fullName" class="editorial-label">Name or Pen Name</label>
               <input
                 type="text"
                 name="fullName"
                 class="editorial-input"
                 id="fullName"
                 value="<%= initialFullName %>"
+                placeholder="Your real name or a pen name"
                 autocomplete="name"
+                aria-describedby="fullNameHelp"
                 required
               >
+              <p id="fullNameHelp" class="editorial-help">
+                Write under your own name or a pen name&mdash;you can change it anytime.
+              </p>
             </div>
 
             <div class="editorial-form-group">
@@ -87,7 +100,7 @@
 
           <div class="auth-card__footer">
             <p>
-              Already have an account? <a href="/user/signin">Sign in</a>
+              Already have an account? <a href="<%= signinHref %>">Sign in</a>
             </p>
           </div>
         </div>

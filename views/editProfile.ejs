@@ -9,7 +9,7 @@
 <html lang="en">
 <head>
   <%- include('./partials/head') %>
-  <title>Edit Profile — Blogify</title>
+  <title>Edit Profile — Everyday Philosophy</title>
 </head>
 
 <body class="editorial-page">
@@ -20,15 +20,15 @@
       <div class="article-back-bar">
         <a class="article-back-link" href="/user/dashboard">
           <span class="article-back-link__arrow" aria-hidden="true">&larr;</span>
-          Back to dashboard
+          Back to My Writings
         </a>
       </div>
 
       <header class="section-header">
-        <span class="section-kicker">Account Settings</span>
+        <span class="section-kicker">Writer Identity</span>
         <h1 class="section-heading">Edit Profile</h1>
         <p class="section-subtitle">
-          Update how your name and photo appear across your stories and author profile.
+          Choose your real name or a pen name, add a brief bio, and update your photo.
         </p>
       </header>
 
@@ -97,7 +97,7 @@
         </div>
 
         <div class="editorial-form-group">
-          <label for="fullName" class="editorial-label">Full Name</label>
+          <label for="fullName" class="editorial-label">Name or Pen Name</label>
           <input
             type="text"
             id="fullName"
@@ -110,13 +110,41 @@
             required
           >
           <p id="fullNameHint" class="editorial-help">
-            Displayed as your public byline on published stories and comments.
+            Use your real name or a pen name. Displayed as your byline on published writings and comments.
           </p>
           <p
             id="fullNameError"
             class="studio-field__error"
             role="alert"
             data-profile-name-error
+            hidden
+          ></p>
+        </div>
+
+        <div class="editorial-form-group">
+          <div class="studio-field__header">
+            <label for="bio" class="editorial-label">Short Bio</label>
+            <span class="studio-field__counter" data-profile-bio-count>
+              <%= (profileUser && profileUser.bio ? profileUser.bio.length : 0) %> / 240
+            </span>
+          </div>
+          <textarea
+            id="bio"
+            name="bio"
+            rows="3"
+            maxlength="240"
+            class="editorial-textarea"
+            placeholder="A line or two about what you think and write about (optional)"
+            aria-describedby="bioHint bioError"
+          ><%= (profileUser && typeof profileUser.bio === "string") ? profileUser.bio : "" %></textarea>
+          <p id="bioHint" class="editorial-help">
+            Optional. Appears gently beneath your name on your profile and at the end of your writings.
+          </p>
+          <p
+            id="bioError"
+            class="studio-field__error"
+            role="alert"
+            data-profile-bio-error
             hidden
           ></p>
         </div>

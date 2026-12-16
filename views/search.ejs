@@ -13,13 +13,13 @@
     return params.length > 0 ? "/search?" + params.join("&") : "/search";
   }
 
-  let pageTitle = "Search Stories — Blogify";
+  let pageTitle = "Search Archive — Everyday Philosophy";
   if (activeQuery && selectedTopicLabel) {
-    pageTitle = `Search: ${activeQuery} in ${selectedTopicLabel} — Blogify`;
+    pageTitle = `Search: ${activeQuery} in ${selectedTopicLabel} — Everyday Philosophy`;
   } else if (activeQuery) {
-    pageTitle = `Search: ${activeQuery} — Blogify`;
+    pageTitle = `Search: ${activeQuery} — Everyday Philosophy`;
   } else if (selectedTopicLabel) {
-    pageTitle = `Topic: ${selectedTopicLabel} — Search — Blogify`;
+    pageTitle = `Theme: ${selectedTopicLabel} — Search — Everyday Philosophy`;
   }
 %>
 <!DOCTYPE html>
@@ -90,11 +90,11 @@
           <% } %>
 
           <div class="search-hero__links">
-            <a class="editorial-link--muted" href="/">Latest Stories</a>
+            <a class="editorial-link--muted" href="/explore">Explore Latest</a>
             <span class="story-meta__sep" aria-hidden="true">&middot;</span>
-            <a class="editorial-link--muted" href="/?sort=popular">Popular Stories</a>
+            <a class="editorial-link--muted" href="/explore?sort=popular">Popular Writings</a>
             <span class="story-meta__sep" aria-hidden="true">&middot;</span>
-            <a class="editorial-link--muted" href="/topics">All Topics</a>
+            <a class="editorial-link--muted" href="/topics">All Themes</a>
             <% if (locals.user) { %>
               <span class="story-meta__sep" aria-hidden="true">&middot;</span>
               <a class="editorial-link--muted" href="/user/bookmarks">Your Bookmarks</a>
@@ -123,13 +123,13 @@
                 <path d="m21 21-4.3-4.3"></path>
               </svg>
             </div>
-            <h2 class="empty-state__title" id="search-results-heading">Enter a keyword or pick a topic</h2>
+            <h2 class="empty-state__title" id="search-results-heading">Enter a keyword or pick a theme</h2>
             <p class="empty-state__description">
-              Search across story titles, article text, topics, tags, or author names without needing an account.
+              Search across titles, reflections, themes, or writer names in the Everyday Philosophy archive.
             </p>
             <div class="empty-state__actions">
-              <a class="btn-editorial btn-editorial-primary" href="/">Browse Latest Stories</a>
-              <a class="btn-editorial btn-editorial-secondary" href="/topics">Explore Topics</a>
+              <a class="btn-editorial btn-editorial-primary" href="/explore">Explore Writings</a>
+              <a class="btn-editorial btn-editorial-secondary" href="/topics">Browse Themes</a>
             </div>
           </div>
         <% } else if (blogList.length > 0) { %>
@@ -226,11 +226,11 @@
             </p>
             <div class="empty-state__actions">
               <% if (selectedTopicSlug && activeQuery) { %>
-                <a class="btn-editorial btn-editorial-primary" href="<%= buildSearchHref(activeQuery, '', 1) %>">Search All Topics</a>
+                <a class="btn-editorial btn-editorial-primary" href="<%= buildSearchHref(activeQuery, '', 1) %>">Search All Themes</a>
               <% } else { %>
-                <a class="btn-editorial btn-editorial-primary" href="/">Browse Latest Stories</a>
+                <a class="btn-editorial btn-editorial-primary" href="/explore">Explore Writings</a>
               <% } %>
-              <a class="btn-editorial btn-editorial-secondary" href="/topics">Explore Topics</a>
+              <a class="btn-editorial btn-editorial-secondary" href="/topics">Browse Themes</a>
             </div>
           </div>
         <% } %>

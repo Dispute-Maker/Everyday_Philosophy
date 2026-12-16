@@ -54,7 +54,7 @@
     if (entity && entity.createdBy && entity.createdBy.fullName) {
       return entity.createdBy.fullName;
     }
-    return "Blogify Writer";
+    return "Everyday Philosophy Writer";
   }
 
   function getAuthorAvatar(entity) {
@@ -77,7 +77,7 @@
       const match = title.trim().match(/[A-Za-z0-9]/);
       if (match) return match[0].toUpperCase();
     }
-    return "B";
+    return "E";
   }
 
   function getAuthorId(entity) {
@@ -95,6 +95,12 @@
   const authorName = getAuthorName(blog);
   const authorAvatar = getAuthorAvatar(blog);
   const authorId = getAuthorId(blog);
+  const authorBio =
+    blog && blog.createdBy && typeof blog.createdBy.bio === "string"
+      ? blog.createdBy.bio.trim()
+      : "";
+  const canEdit = Boolean(typeof isOwner !== "undefined" && isOwner);
+  const isDraftArticle = Boolean(blog && blog.isDraft);
   const isEditorialArticle = Boolean(
     blog.isEditorial || (blog.createdBy && blog.createdBy.isEditorialAccount)
   );
@@ -103,7 +109,7 @@
 <html lang="en">
 <head>
   <%- include('./partials/head') %>
-  <title><%= blog.title %> — Blogify</title>
+  <title><%= blog.title %> — Everyday Philosophy</title>
 </head>
 
 <body class="article-page">
@@ -123,14 +129,23 @@
 
   <main class="article-main">
     <div class="page-container page-container--prose">
+      <% if (isDraftArticle) { %>
+        <div class="draft-banner" role="status">
+          <span><strong>Private draft</strong> &mdash; Only visible to you until published.</span>
+          <a class="btn-editorial btn-editorial-primary btn-editorial-sm" href="/blog/<%= blog._id %>/edit">
+            Continue Editing
+          </a>
+        </div>
+      <% } %>
+
       <div class="article-back-bar">
-        <a class="article-back-link" href="/">
+        <a class="article-back-link" href="<%= isDraftArticle ? '/user/dashboard?tab=drafts' : '/explore' %>">
           <span class="article-back-link__arrow" aria-hidden="true">&larr;</span>
-          Back to all stories
+          <%= isDraftArticle ? 'Back to My Writings' : 'Back to Explore' %>
         </a>
-        <% if (blog.topic && blog.topicSlug) { %>
+        <% if (blog.topic && blog.topicSlug && !isDraftArticle) { %>
           <span class="story-meta__sep" aria-hidden="true">&middot;</span>
-          <a class="editorial-link--muted" href="/topic/<%= encodeURIComponent(blog.topicSlug) %>">
+          <a class="editorial-link--muted" href="/explore?topic=<%= encodeURIComponent(blog.topicSlug) %>">
             More in <%= blog.topic %>
           </a>
         <% } %>
@@ -187,10 +202,17 @@
             </div>
 
             <div class="article-header__actions">
-              <%- include('./partials/storyActions', { story: blog, user: locals.user, variant: 'article' }) %>
-              <a class="editorial-link--muted" href="#comments">
-                <%= commentList.length %> <%= commentList.length === 1 ? "comment" : "comments" %>
-              </a>
+              <% if (canEdit) { %>
+                <a class="btn-editorial btn-editorial-secondary btn-editorial-sm" href="/blog/<%= blog._id %>/edit">
+                  Edit
+                </a>
+              <% } %>
+              <% if (!isDraftArticle) { %>
+                <%- include('./partials/storyActions', { story: blog, user: locals.user, variant: 'article' }) %>
+                <a class="editorial-link--muted" href="#comments">
+                  <%= commentList.length %> <%= commentList.length === 1 ? "comment" : "comments" %>
+                </a>
+              <% } %>
             </div>
           </div>
         </div>
@@ -212,9 +234,12 @@
             <% } %>
             <div class="story-media-frame__fallback" aria-hidden="true">
               <span class="story-media-frame__monogram"><%= getMonogram(blog.title) %></span>
-              <span class="story-media-frame__caption">Blogify Edition</span>
+              <span class="story-media-frame__caption">Everyday Philosophy</span>
             </div>
           </div>
+          <% if (coverAvailable && blog.coverImageAlt) { %>
+            <figcaption class="ep-article-figure-caption"><%= blog.coverImageAlt %></figcaption>
+          <% } %>
         </figure>
       </div>
 
@@ -250,12 +275,14 @@
           </div>
         <% } %>
 
-        <div class="article-engagement-bar" aria-label="Story actions">
-          <%- include('./partials/storyActions', { story: blog, user: locals.user, variant: 'article' }) %>
-          <a class="editorial-link--muted" href="#comments">
-            <%= commentList.length %> <%= commentList.length === 1 ? "comment" : "comments" %>
-          </a>
-        </div>
+        <% if (!isDraftArticle) { %>
+          <div class="article-engagement-bar" aria-label="Writing actions">
+            <%- include('./partials/storyActions', { story: blog, user: locals.user, variant: 'article' }) %>
+            <a class="editorial-link--muted" href="#comments">
+              <%= commentList.length %> <%= commentList.length === 1 ? "comment" : "comments" %>
+            </a>
+          </div>
+        <% } %>
 
         <footer class="article-endnote">
           <div class="article-author">
@@ -277,16 +304,21 @@
               <% } else { %>
                 <span class="article-author__name"><%= authorName %></span>
               <% } %>
+              <% if (authorBio) { %>
+                <p class="author-bio author-bio--compact"><%= authorBio %></p>
+              <% } %>
             </div>
           </div>
 
-          <a class="article-back-link" href="/">
+          <a class="article-back-link" href="/explore">
             <span class="article-back-link__arrow" aria-hidden="true">&larr;</span>
-            More stories
+            More writings
           </a>
         </footer>
       </div>
     </article>
+
+    <% if (!isDraftArticle) { %>
 
     <section class="comments-section" id="comments" aria-labelledby="comments-heading">
       <div class="page-container page-container--prose">
@@ -324,11 +356,11 @@
         <% } else { %>
           <div class="comment-auth-prompt">
             <p class="comment-auth-prompt__text">
-              Sign in to join the conversation and leave a comment.
+              Create an account or sign in to leave a comment, like, or save writings.
             </p>
             <div class="comment-auth-prompt__actions">
-              <a class="btn-editorial btn-editorial-primary btn-editorial-sm" href="/user/signin">Sign in</a>
-              <a class="btn-editorial btn-editorial-secondary btn-editorial-sm" href="/user/signup">Create Account</a>
+              <a class="btn-editorial btn-editorial-primary btn-editorial-sm" href="/user/signup?next=<%= encodeURIComponent('/blog/' + blog._id) %>">Create Account</a>
+              <a class="btn-editorial btn-editorial-secondary btn-editorial-sm" href="/user/signin?next=<%= encodeURIComponent('/blog/' + blog._id) %>">Sign in</a>
             </div>
           </div>
         <% } %>
@@ -389,8 +421,8 @@
               <p class="editorial-section-kicker">Continue Reading</p>
               <h2 class="home-section__title" id="related-stories-heading">More to Read</h2>
             </div>
-            <a class="read-more-link" href="<%= blog.topicSlug ? '/topic/' + encodeURIComponent(blog.topicSlug) : '/' %>">
-              <%= blog.topic ? 'Explore ' + blog.topic : 'All stories' %>
+            <a class="read-more-link" href="<%= blog.topicSlug ? '/explore?topic=' + encodeURIComponent(blog.topicSlug) : '/explore' %>">
+              <%= blog.topic ? 'Explore ' + blog.topic : 'Explore all writings' %>
               <span class="read-more-link__arrow" aria-hidden="true">&rarr;</span>
             </a>
           </div>
@@ -405,6 +437,7 @@
           </div>
         </div>
       </section>
+    <% } %>
     <% } %>
   </main>
 

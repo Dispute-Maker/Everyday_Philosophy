@@ -97,6 +97,12 @@ const userSchema = new Schema(
       type: String,
       default: "/images/default.png",
     },
+    bio: {
+      type: String,
+      trim: true,
+      default: "",
+      maxlength: 240,
+    },
     role: {
       type: String,
       enum: ["USER", "ADMIN"],
@@ -252,6 +258,7 @@ const User = {
       password: hash,
       salt,
       profileImageURL: "/images/default.png",
+      bio: "",
       role: "USER",
       isEditorialAccount: false,
       bookmarks: [],
@@ -261,13 +268,14 @@ const User = {
     memoryStore.users.push(doc);
     return stripSensitiveFields(doc);
   },
-  async findOrCreateEditorialAccount({ fullName, email, profileImageURL }) {
+  async findOrCreateEditorialAccount({ fullName, email, profileImageURL, bio }) {
     const normalizedEmail = normalizeEmail(email);
-    const cleanName = typeof fullName === "string" ? fullName.trim() : "Blogify Editorial";
+    const cleanName = typeof fullName === "string" ? fullName.trim() : "Everyday Philosophy";
+    const cleanBio = typeof bio === "string" ? bio.trim().slice(0, 240) : "";
     const avatar =
       typeof profileImageURL === "string" && profileImageURL.trim()
         ? profileImageURL.trim()
-        : "/images/editorial/blogify-editorial-mark.svg";
+        : "/images/editorial/everyday-philosophy-mark.svg";
 
     if (isDbConnected()) {
       let existing = await MongooseUser.findOne({ email: normalizedEmail });
@@ -281,6 +289,10 @@ const User = {
           existing.profileImageURL = avatar;
           changed = true;
         }
+        if (cleanBio && existing.bio !== cleanBio) {
+          existing.bio = cleanBio;
+          changed = true;
+        }
         if (changed) {
           await existing.save();
         }
@@ -291,6 +303,7 @@ const User = {
         email: normalizedEmail,
         password: randomBytes(32).toString("hex"),
         profileImageURL: avatar,
+        bio: cleanBio,
         role: "USER",
         isEditorialAccount: true,
       });
@@ -303,6 +316,7 @@ const User = {
     if (existingMemory) {
       existingMemory.isEditorialAccount = true;
       existingMemory.profileImageURL = avatar;
+      if (cleanBio) existingMemory.bio = cleanBio;
       return stripSensitiveFields(existingMemory);
     }
 
@@ -314,6 +328,7 @@ const User = {
       password: hash,
       salt,
       profileImageURL: avatar,
+      bio: cleanBio,
       role: "USER",
       isEditorialAccount: true,
       bookmarks: [],
@@ -356,6 +371,9 @@ const User = {
     }
     if (typeof updates.profileImageURL === "string") {
       safeUpdates.profileImageURL = updates.profileImageURL;
+    }
+    if (typeof updates.bio === "string") {
+      safeUpdates.bio = updates.bio.trim().slice(0, 240);
     }
 
     if (isDbConnected()) {

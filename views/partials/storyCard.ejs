@@ -55,7 +55,7 @@
     if (item && item.createdBy && item.createdBy.fullName) {
       return item.createdBy.fullName;
     }
-    return "Blogify Writer";
+    return "Everyday Philosophy Writer";
   }
 
   function cardAuthorAvatar(item) {
@@ -85,7 +85,7 @@
       const match = title.trim().match(/[A-Za-z0-9]/);
       if (match) return match[0].toUpperCase();
     }
-    return "B";
+    return "E";
   }
 
   const postDate = cardFormatDate(blog.createdAt);
@@ -120,7 +120,7 @@
       <% } %>
       <div class="story-media-frame__fallback" aria-hidden="true">
         <span class="story-media-frame__monogram"><%= cardMonogram(blog.title) %></span>
-        <span class="story-media-frame__caption">Blogify Edition</span>
+        <span class="story-media-frame__caption">Everyday Philosophy</span>
       </div>
     </div>
   </a>
@@ -129,7 +129,7 @@
     <% if (postTopic || postDate || postReadTime) { %>
       <div class="story-meta">
         <% if (postTopic && postTopicSlug) { %>
-          <a class="story-topic-link" href="/topic/<%= encodeURIComponent(postTopicSlug) %>"><%= postTopic %></a>
+          <a class="story-topic-link" href="/explore?topic=<%= encodeURIComponent(postTopicSlug) %>"><%= postTopic %></a>
           <% if (postDate || postReadTime) { %>
             <span class="story-meta__sep" aria-hidden="true">&middot;</span>
           <% } %>
@@ -178,7 +178,7 @@
         </div>
       <% } else { %>
         <a class="read-more-link" href="/blog/<%= blog._id %>">
-          Read story
+          Read
           <span class="read-more-link__arrow" aria-hidden="true">&rarr;</span>
         </a>
       <% } %>

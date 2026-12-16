@@ -2,28 +2,34 @@
 <% const navSearchQuery = typeof searchQuery === "string" ? searchQuery : ""; %>
 <header class="site-header">
   <div class="site-header__inner">
-    <a class="site-brand" href="/" aria-label="Blogify home">Blogify<span class="site-brand__dot" aria-hidden="true">.</span></a>
+    <a class="site-brand" href="/" aria-label="Everyday Philosophy home">Everyday Philosophy<span class="site-brand__dot" aria-hidden="true">.</span></a>
 
+<% const isHomePage = activePath === '/'; %>
+<% const isExploreActive = activePath === '/explore' || activePath === '/stories' || activePath === '/topics' || activePath.startsWith('/topic/'); %>
     <nav class="site-nav" aria-label="Primary navigation">
       <a
-        class="site-nav__link <%= activePath === '/' ? 'is-active' : '' %>"
+        class="site-nav__link <%= isHomePage ? 'is-active' : '' %>"
         href="/"
-        <%- activePath === '/' ? 'aria-current="page"' : '' %>
+        <%- isHomePage ? 'aria-current="page"' : '' %>
       >Home</a>
 
-      <a
-        class="site-nav__link <%= (activePath === '/topics' || activePath.startsWith('/topic/')) ? 'is-active' : '' %>"
-        href="/topics"
-        <%- (activePath === '/topics' || activePath.startsWith('/topic/')) ? 'aria-current="page"' : '' %>
-      >Explore</a>
+      <% if (!isHomePage) { %>
+        <a
+          class="site-nav__link <%= isExploreActive ? 'is-active' : '' %>"
+          href="/explore"
+          <%- isExploreActive ? 'aria-current="page"' : '' %>
+        >Explore</a>
+      <% } %>
 
       <% if (locals.user) { %>
-        <a
-          class="site-nav__link <%= activePath.startsWith('/blog/add-new') ? 'is-active' : '' %>"
-          href="/blog/add-new"
-          <%- activePath.startsWith('/blog/add-new') ? 'aria-current="page"' : '' %>
-        >Write</a>
-      <% } else { %>
+        <% if (!isHomePage) { %>
+          <a
+            class="site-nav__link <%= activePath.startsWith('/blog/add-new') ? 'is-active' : '' %>"
+            href="/blog/add-new"
+            <%- activePath.startsWith('/blog/add-new') ? 'aria-current="page"' : '' %>
+          >Write</a>
+        <% } %>
+      <% } else if (!isHomePage) { %>
         <a
           class="site-nav__link <%= activePath === '/user/signin' ? 'is-active' : '' %>"
           href="/user/signin"
@@ -33,32 +39,55 @@
     </nav>
 
     <div class="site-header__actions">
-      <form
-        class="nav-search"
-        action="/search"
-        method="get"
-        role="search"
-        aria-label="Search stories"
-      >
-        <label for="nav-search-input" class="sr-only">Search stories</label>
-        <input
-          type="search"
-          id="nav-search-input"
-          name="q"
-          class="nav-search__input"
-          value="<%= navSearchQuery %>"
-          placeholder="Search stories..."
-          maxlength="100"
-          autocomplete="off"
+      <% if (!isHomePage) { %>
+        <form
+          class="nav-search"
+          action="/search"
+          method="get"
+          role="search"
+          aria-label="Search essays and ideas"
         >
-        <button
-          type="submit"
-          class="nav-search__submit"
-          aria-label="Submit search"
+          <label for="nav-search-input" class="sr-only">Search essays and ideas</label>
+          <input
+            type="search"
+            id="nav-search-input"
+            name="q"
+            class="nav-search__input"
+            value="<%= navSearchQuery %>"
+            placeholder="Search ideas..."
+            maxlength="100"
+            autocomplete="off"
+          >
+          <button
+            type="submit"
+            class="nav-search__submit"
+            aria-label="Submit search"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="11" cy="11" r="8"></circle>
+              <path d="m21 21-4.3-4.3"></path>
+            </svg>
+          </button>
+        </form>
+
+        <a
+          class="nav-search-mobile-link"
+          href="/search"
+          aria-label="Search essays and ideas"
         >
           <svg
-            width="16"
-            height="16"
+            width="18"
+            height="18"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
@@ -70,95 +99,52 @@
             <circle cx="11" cy="11" r="8"></circle>
             <path d="m21 21-4.3-4.3"></path>
           </svg>
-        </button>
-      </form>
+        </a>
+      <% } %>
 
-      <a
-        class="nav-search-mobile-link"
-        href="/search"
-        aria-label="Search stories"
-      >
-        <svg
-          width="18"
-          height="18"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.8"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <circle cx="11" cy="11" r="8"></circle>
-          <path d="m21 21-4.3-4.3"></path>
-        </svg>
-      </a>
-
-      <button
-        type="button"
-        class="theme-toggle"
-        data-theme-toggle
-        aria-label="Switch color theme"
-        aria-pressed="false"
-      >
-        <svg
-          class="theme-toggle__icon theme-toggle__icon--sun"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.75"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <circle cx="12" cy="12" r="4"></circle>
-          <path d="M12 2v2"></path>
-          <path d="M12 20v2"></path>
-          <path d="m4.93 4.93 1.41 1.41"></path>
-          <path d="m17.66 17.66 1.41 1.41"></path>
-          <path d="M2 12h2"></path>
-          <path d="M20 12h2"></path>
-          <path d="m6.34 17.66-1.41 1.41"></path>
-          <path d="m19.07 4.93-1.41 1.41"></path>
-        </svg>
-        <svg
-          class="theme-toggle__icon theme-toggle__icon--moon"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.75"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
-        </svg>
-      </button>
-
-      <div class="site-header__desktop-auth">
+      <div class="site-header__desktop-auth <%= isHomePage ? 'site-header__desktop-auth--always' : '' %>">
         <% if (locals.user) { %>
           <div class="account-menu" data-account-menu>
             <button
               type="button"
-              class="account-menu__trigger"
+              class="<%= isHomePage ? 'nav-profile-trigger' : 'account-menu__trigger' %>"
               data-account-trigger
               aria-haspopup="menu"
               aria-expanded="false"
               aria-controls="account-menu-dropdown"
+              aria-label="<%= isHomePage ? 'Account menu for ' + locals.user.fullName : '' %>"
+              title="<%= locals.user.fullName %>"
             >
-              <span class="account-menu__name"><%= locals.user.fullName %></span>
-              <svg
-                class="account-menu__chevron"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="m6 9 6 6 6-6"></path>
-              </svg>
+              <% if (isHomePage) { %>
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.65"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="8.25" r="3.75"></circle>
+                  <path d="M5 19.25c1.5-3.4 4.1-5 7-5s5.5 1.6 7 5"></path>
+                </svg>
+              <% } else { %>
+                <span class="account-menu__name"><%= locals.user.fullName %></span>
+                <svg
+                  class="account-menu__chevron"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m6 9 6 6 6-6"></path>
+                </svg>
+              <% } %>
             </button>
 
             <div
@@ -174,19 +160,41 @@
                   <span class="account-menu__meta-email"><%= locals.user.email %></span>
                 <% } %>
               </div>
-              <a class="account-menu__item" href="/user/dashboard" role="menuitem">Dashboard</a>
+              <a class="account-menu__item" href="/user/dashboard" role="menuitem">My Writings</a>
               <a class="account-menu__item" href="/user/bookmarks" role="menuitem">Bookmarks</a>
               <a class="account-menu__item" href="/user/profile/<%= locals.user._id %>" role="menuitem">Public Profile</a>
               <a class="account-menu__item" href="/user/profile/edit" role="menuitem">Edit Profile</a>
               <a class="account-menu__item" href="/user/logout" role="menuitem">Logout</a>
             </div>
           </div>
+        <% } else if (isHomePage) { %>
+          <a
+            class="nav-profile-trigger"
+            href="/user/signin"
+            aria-label="Sign in"
+            title="Sign in"
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.65"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="8.25" r="3.75"></circle>
+              <path d="M5 19.25c1.5-3.4 4.1-5 7-5s5.5 1.6 7 5"></path>
+            </svg>
+          </a>
         <% } else { %>
           <a
             class="btn-editorial btn-editorial-primary"
             href="/user/signup"
             <%- activePath === '/user/signup' ? 'aria-current="page"' : '' %>
-          >Create Account</a>
+          >Start Writing</a>
         <% } %>
       </div>
 
@@ -227,7 +235,7 @@
   hidden
 >
   <div class="nav-drawer__header">
-    <h2 class="nav-drawer__title" id="mobile-nav-title">Blogify</h2>
+    <h2 class="nav-drawer__title" id="mobile-nav-title">Everyday Philosophy</h2>
     <button
       type="button"
       class="nav-drawer__close"
@@ -257,16 +265,16 @@
       action="/search"
       method="get"
       role="search"
-      aria-label="Search stories"
+      aria-label="Search essays and ideas"
     >
-      <label for="mobile-nav-search-input" class="sr-only">Search stories</label>
+      <label for="mobile-nav-search-input" class="sr-only">Search essays and ideas</label>
       <input
         type="search"
         id="mobile-nav-search-input"
         name="q"
         class="nav-drawer__search-input"
         value="<%= navSearchQuery %>"
-        placeholder="Search stories..."
+        placeholder="Search ideas..."
         maxlength="100"
         autocomplete="off"
       >
@@ -296,9 +304,9 @@
       >Home</a>
 
       <a
-        class="nav-drawer__link <%= (activePath === '/topics' || activePath.startsWith('/topic/')) ? 'is-active' : '' %>"
-        href="/topics"
-        <%- (activePath === '/topics' || activePath.startsWith('/topic/')) ? 'aria-current="page"' : '' %>
+        class="nav-drawer__link <%= isExploreActive ? 'is-active' : '' %>"
+        href="/explore"
+        <%- isExploreActive ? 'aria-current="page"' : '' %>
       >Explore</a>
 
       <% if (locals.user) { %>
@@ -311,7 +319,7 @@
           class="nav-drawer__link <%= activePath === '/user/dashboard' ? 'is-active' : '' %>"
           href="/user/dashboard"
           <%- activePath === '/user/dashboard' ? 'aria-current="page"' : '' %>
-        >Dashboard</a>
+        >My Writings</a>
         <a
           class="nav-drawer__link <%= activePath === '/user/bookmarks' ? 'is-active' : '' %>"
           href="/user/bookmarks"
@@ -338,62 +346,20 @@
           class="nav-drawer__link <%= activePath === '/user/signup' ? 'is-active' : '' %>"
           href="/user/signup"
           <%- activePath === '/user/signup' ? 'aria-current="page"' : '' %>
-        >Create Account</a>
+        >Start Writing</a>
       <% } %>
     </nav>
 
-    <div class="nav-drawer__footer">
-      <% if (locals.user) { %>
+    <% if (locals.user) { %>
+      <div class="nav-drawer__footer">
         <div class="nav-drawer__user">
           <span class="nav-drawer__user-name"><%= locals.user.fullName %></span>
           <% if (locals.user.email) { %>
             <span class="nav-drawer__user-email"><%= locals.user.email %></span>
           <% } %>
         </div>
-      <% } %>
-
-      <button
-        type="button"
-        class="theme-toggle nav-drawer__theme-btn"
-        data-theme-toggle
-        aria-label="Switch color theme"
-        aria-pressed="false"
-      >
-        <svg
-          class="theme-toggle__icon theme-toggle__icon--sun"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.75"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <circle cx="12" cy="12" r="4"></circle>
-          <path d="M12 2v2"></path>
-          <path d="M12 20v2"></path>
-          <path d="m4.93 4.93 1.41 1.41"></path>
-          <path d="m17.66 17.66 1.41 1.41"></path>
-          <path d="M2 12h2"></path>
-          <path d="M20 12h2"></path>
-          <path d="m6.34 17.66-1.41 1.41"></path>
-          <path d="m19.07 4.93-1.41 1.41"></path>
-        </svg>
-        <svg
-          class="theme-toggle__icon theme-toggle__icon--moon"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.75"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
-        </svg>
-        <span data-theme-label>Dark mode</span>
-      </button>
-    </div>
+      </div>
+    <% } %>
   </div>
 </aside>
 

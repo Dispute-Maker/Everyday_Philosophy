@@ -83,9 +83,9 @@
   <% } else { %>
     <a
       class="story-action-btn story-action-btn--like"
-      href="/user/signin"
-      aria-label="Sign in to like this story (<%= likeCount %> <%= likeCount === 1 ? 'like' : 'likes' %>)"
-      title="Sign in to like this story"
+      href="/user/signin?next=<%= encodeURIComponent('/blog/' + storyId) %>&reason=auth"
+      aria-label="Sign in or create an account to like this writing (<%= likeCount %> <%= likeCount === 1 ? 'like' : 'likes' %>)"
+      title="Sign in or create an account to like"
     >
       <svg
         class="story-action-btn__icon"
@@ -107,9 +107,9 @@
 
     <a
       class="story-action-btn story-action-btn--bookmark"
-      href="/user/signin"
-      aria-label="Sign in to save this story to your bookmarks"
-      title="Sign in to bookmark this story"
+      href="/user/signin?next=<%= encodeURIComponent('/blog/' + storyId) %>&reason=auth"
+      aria-label="Sign in or create an account to save this writing"
+      title="Sign in or create an account to save"
     >
       <svg
         class="story-action-btn__icon"

@@ -9,12 +9,15 @@
     if (!form) return;
 
     var nameInput = form.querySelector("#fullName");
+    var bioInput = form.querySelector("#bio");
     var fileInput = form.querySelector("#profileImage");
     var removeCheckbox = form.querySelector("#removeProfileImage");
     var avatarImg = document.querySelector("[data-profile-avatar-preview]");
     var fileHintEl = document.querySelector("[data-profile-file-hint]");
     var fileErrorEl = document.querySelector("[data-profile-file-error]");
     var nameErrorEl = document.querySelector("[data-profile-name-error]");
+    var bioErrorEl = document.querySelector("[data-profile-bio-error]");
+    var bioCountEl = document.querySelector("[data-profile-bio-count]");
     var submitBtn = form.querySelector("[data-profile-submit]");
 
     var originalAvatar = avatarImg
@@ -148,6 +151,21 @@
       });
     }
 
+    function updateBioCount() {
+      if (!bioInput || !bioCountEl) return;
+      var len = bioInput.value.length;
+      bioCountEl.textContent = len + " / 240";
+      bioCountEl.classList.toggle("is-warning", len > 240);
+      if (len <= 240) {
+        setError(bioErrorEl, "", bioInput);
+      }
+    }
+
+    if (bioInput) {
+      bioInput.addEventListener("input", updateBioCount);
+      updateBioCount();
+    }
+
     form.addEventListener("submit", function (event) {
       if (isSubmitting) {
         event.preventDefault();
@@ -159,10 +177,21 @@
         event.preventDefault();
         setError(
           nameErrorEl,
-          "Please enter a full name between 1 and 100 characters.",
+          "Please enter a name or pen name between 1 and 100 characters.",
           nameInput
         );
         if (nameInput) nameInput.focus();
+        return;
+      }
+
+      if (bioInput && bioInput.value.trim().length > 240) {
+        event.preventDefault();
+        setError(
+          bioErrorEl,
+          "Short bio must be 240 characters or fewer.",
+          bioInput
+        );
+        bioInput.focus();
         return;
       }
 

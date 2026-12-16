@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" width="160" height="160" role="img" aria-label="Everyday Philosophy mark">
+  <rect width="160" height="160" rx="80" fill="#0B0A09"/>
+  <circle cx="80" cy="80" r="71" fill="none" stroke="#FDF1CE" stroke-opacity="0.28" stroke-width="1.5"/>
+  <path d="M54 122V76a26 26 0 0 1 52 0v46" fill="none" stroke="#FDF1CE" stroke-width="2.5"/>
+  <path d="M80 44l4.5 13 13 4.5-13 4.5-4.5 13-4.5-13-13-4.5 13-4.5Z" fill="#E5391B"/>
+  <line x1="40" y1="122" x2="120" y2="122" stroke="#FDF1CE" stroke-width="2" stroke-linecap="round"/>
+</svg>

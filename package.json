@@ -7,7 +7,7 @@
     "start": "node app.js",
     "seed": "node scripts/seed.js",
     "build": "node --check app.js",
-    "lint": "node --check app.js && node --check routes/blog.js && node --check routes/user.js && node --check models/blog.js && node --check models/comment.js && node --check models/user.js && node --check middleware/authentication.js && node --check services/authentication.js && node --check services/memoryStore.js && node --check services/storyHelpers.js && node --check services/uploadSecurity.js && node --check services/rateLimiter.js && node --check services/seedEditorialContent.js && node --check data/starterStories.js && node --check scripts/seed.js"
+    "lint": "node --check app.js && node --check routes/blog.js && node --check routes/user.js && node --check models/blog.js && node --check models/comment.js && node --check models/user.js && node --check middleware/authentication.js && node --check services/authentication.js && node --check services/memoryStore.js && node --check services/storyHelpers.js && node --check services/uploadSecurity.js && node --check services/rateLimiter.js && node --check services/seedEditorialContent.js && node --check data/starterStories.js && node --check data/everydayPhilosophy.js && node --check scripts/seed.js"
   },
   "author": "",
   "license": "ISC",

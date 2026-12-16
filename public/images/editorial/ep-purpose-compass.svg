@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" width="1200" height="900" role="img" aria-label="Conceptual illustration of a celestial compass rose and small paper boat sailing across a cobalt sea toward a quiet ochre moon">
+  <defs>
+    <filter id="paperGrain" x="0%" y="0%" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.72" numOctaves="3" stitchTiles="stitch" result="noise"/>
+      <feColorMatrix type="saturate" values="0" in="noise" result="grayNoise"/>
+      <feComponentTransfer in="grayNoise" result="softNoise">
+        <feFuncA type="table" tableValues="0 0.055"/>
+      </feComponentTransfer>
+      <feBlend mode="multiply" in="SourceGraphic" in2="softNoise"/>
+    </filter>
+    <linearGradient id="skyWash" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F6F2EA"/>
+      <stop offset="68%" stop-color="#EFE8DA"/>
+      <stop offset="100%" stop-color="#E7DEC9"/>
+    </linearGradient>
+    <linearGradient id="seaCobalt" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#215485"/>
+      <stop offset="100%" stop-color="#173C60"/>
+    </linearGradient>
+  </defs>
+
+  <g filter="url(#paperGrain)">
+    <!-- Cotton rag ground -->
+    <rect width="1200" height="900" fill="url(#skyWash)"/>
+
+    <!-- Subtle editorial frame lines -->
+    <rect x="44" y="44" width="1112" height="812" fill="none" stroke="#1B1B18" stroke-opacity="0.12" stroke-width="1.5"/>
+
+    <!-- Distant sage hills on horizon -->
+    <path d="M44 582 C 210 532, 340 546, 510 582 L 510 612 L 44 612 Z" fill="#5E7259" fill-opacity="0.78"/>
+    <path d="M740 582 C 890 520, 1020 536, 1156 574 L 1156 612 L 740 612 Z" fill="#5E7259" fill-opacity="0.62"/>
+
+    <!-- Celestial compass arcs -->
+    <g transform="translate(600, 326)">
+      <circle r="218" fill="none" stroke="#1E4D7B" stroke-opacity="0.24" stroke-width="1.5" stroke-dasharray="4 8"/>
+      <circle r="158" fill="none" stroke="#C4832A" stroke-opacity="0.45" stroke-width="1.5"/>
+      <circle r="92" fill="#F6F2EA" stroke="#1B1B18" stroke-opacity="0.2" stroke-width="1.5"/>
+
+      <!-- Ochre crescent & sun disc -->
+      <circle cx="0" cy="0" r="64" fill="#C4832A" fill-opacity="0.92"/>
+      <circle cx="24" cy="-14" r="52" fill="#F6F2EA"/>
+
+      <!-- Fine compass cardinal needles -->
+      <polygon points="0,-242 12,-92 0,-112 -12,-92" fill="#1E4D7B"/>
+      <polygon points="0,242 12,92 0,112 -12,92" fill="#1B1B18" fill-opacity="0.72"/>
+      <polygon points="-242,0 -92,-10 -110,0 -92,10" fill="#1B1B18" fill-opacity="0.72"/>
+      <polygon points="242,0 92,-10 110,0 92,10" fill="#1E4D7B"/>
+
+      <!-- Diagonal compass rays -->
+      <line x1="-130" y1="-130" x2="130" y2="130" stroke="#1B1B18" stroke-opacity="0.22" stroke-width="1.25"/>
+      <line x1="130" y1="-130" x2="-130" y2="130" stroke="#1B1B18" stroke-opacity="0.22" stroke-width="1.25"/>
+      <circle cx="0" cy="-242" r="5" fill="#B84A32"/>
+      <circle cx="158" cy="0" r="4" fill="#C4832A"/>
+      <circle cx="-158" cy="0" r="4" fill="#C4832A"/>
+    </g>
+
+    <!-- Soft warm paper clouds -->
+    <path d="M150 248 C172 216, 232 216, 256 244 C278 232, 314 240, 326 262 L134 262 C136 254, 142 250, 150 248 Z" fill="#FAF7F2" stroke="#1B1B18" stroke-opacity="0.14" stroke-width="1.2"/>
+    <path d="M880 212 C904 182, 962 184, 984 208 C1004 198, 1040 206, 1052 226 L866 226 C868 218, 874 214, 880 212 Z" fill="#FAF7F2" stroke="#1B1B18" stroke-opacity="0.14" stroke-width="1.2"/>
+
+    <!-- Prussian blue sea -->
+    <rect x="44" y="582" width="1112" height="274" fill="url(#seaCobalt)"/>
+
+    <!-- Ochre reflection shimmer on water -->
+    <g fill="#C4832A" fill-opacity="0.52">
+      <rect x="526" y="610" width="148" height="4" rx="2"/>
+      <rect x="550" y="632" width="102" height="4" rx="2"/>
+      <rect x="536" y="656" width="128" height="3.5" rx="1.75"/>
+      <rect x="568" y="680" width="66" height="3" rx="1.5"/>
+      <rect x="558" y="704" width="84" height="2.5" rx="1.25"/>
+      <rect x="580" y="730" width="40" height="2.5" rx="1.25"/>
+    </g>
+
+    <!-- Subtle rhythmic wave arcs -->
+    <g fill="none" stroke="#F6F2EA" stroke-opacity="0.22" stroke-width="1.5" stroke-linecap="round">
+      <path d="M120 648 Q 160 638, 200 648 T 280 648"/>
+      <path d="M860 668 Q 900 658, 940 668 T 1020 668"/>
+      <path d="M220 756 Q 270 744, 320 756 T 420 756"/>
+      <path d="M740 778 Q 790 766, 840 778 T 940 778"/>
+    </g>
+
+    <!-- Folded cotton paper boat with tiny traveler silhouette -->
+    <g transform="translate(598, 666)">
+      <!-- Boat reflection -->
+      <path d="M-86 38 L86 38 L52 64 L-52 64 Z" fill="#102942" fill-opacity="0.5"/>
+      <!-- Paper sail & hull -->
+      <polygon points="0,-78 -54,18 54,18" fill="#FAF7F2" stroke="#1B1B18" stroke-opacity="0.25" stroke-width="1.5"/>
+      <polygon points="0,-78 0,18 54,18" fill="#E8DFCF"/>
+      <polygon points="-98,14 98,14 60,44 -60,44" fill="#F6F2EA" stroke="#1B1B18" stroke-opacity="0.28" stroke-width="1.5"/>
+      <polygon points="-98,14 0,44 -60,44" fill="#E3D9C6"/>
+      <!-- Tiny solitary passenger in charcoal with vermilion scarf -->
+      <circle cx="-18" cy="-4" r="7" fill="#1B1B18"/>
+      <path d="M-25 14 C-25 4, -11 4, -11 14 Z" fill="#1B1B18"/>
+      <path d="M-14 3 C-4 2, 5 -2, 14 2" fill="none" stroke="#B84A32" stroke-width="3.5" stroke-linecap="round"/>
+    </g>
+
+    <!-- Two quiet distant birds -->
+    <g fill="none" stroke="#1B1B18" stroke-width="2" stroke-linecap="round">
+      <path d="M352 384 Q 364 372, 376 384 Q 388 372, 400 384"/>
+      <path d="M416 414 Q 424 406, 432 414 Q 440 406, 448 414"/>
+    </g>
+  </g>
+</svg>

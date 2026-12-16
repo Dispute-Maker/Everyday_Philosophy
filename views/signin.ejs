@@ -3,12 +3,20 @@
     typeof formValues === "object" && formValues && typeof formValues.email === "string"
       ? formValues.email
       : "";
+  const safeNext =
+    typeof nextUrl === "string" && nextUrl.startsWith("/") ? nextUrl : "/explore";
+  const showAuthNotice = Boolean(typeof authRequired !== "undefined" && authRequired);
+  const showCreatedNotice = Boolean(typeof accountCreated !== "undefined" && accountCreated);
+  const signupHref =
+    safeNext && safeNext !== "/explore"
+      ? `/user/signup?next=${encodeURIComponent(safeNext)}`
+      : "/user/signup";
 %>
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <%- include('./partials/head') %>
-  <title>Sign In — Blogify</title>
+  <title>Sign In — Everyday Philosophy</title>
 </head>
 
 <body class="editorial-page">
@@ -19,14 +27,26 @@
       <div class="page-container">
         <div class="auth-card">
           <header class="auth-card__header">
-            <p class="auth-card__kicker">Welcome Back</p>
-            <h1 class="auth-card__title" id="signin-heading">Sign in to Blogify</h1>
+            <p class="auth-card__kicker">Everyday Philosophy</p>
+            <h1 class="auth-card__title" id="signin-heading">Sign in to Everyday Philosophy</h1>
             <p class="auth-card__subtitle">
-              Continue writing, manage your stories, and join discussions.
+              Thoughts on life, written by people living it.
             </p>
           </header>
 
+          <% if (showCreatedNotice) { %>
+            <div class="editorial-alert editorial-alert--success auth-notice" role="status">
+              Account created. Sign in to write, comment, like, and save writings.
+            </div>
+          <% } else if (showAuthNotice) { %>
+            <div class="editorial-alert auth-notice" role="status">
+              Sign in or <a href="<%= signupHref %>">create an account</a> to write a post, like, bookmark, or leave a comment.
+            </div>
+          <% } %>
+
           <form action="/user/signin" method="post">
+            <input type="hidden" name="next" value="<%= safeNext %>">
+
             <div class="editorial-form-group">
               <label for="email" class="editorial-label">Email address</label>
               <input
@@ -64,7 +84,7 @@
 
           <div class="auth-card__footer">
             <p>
-              New to Blogify? <a href="/user/signup">Create an account</a>
+              New to Everyday Philosophy? <a href="<%= signupHref %>">Create an account</a>
             </p>
           </div>
         </div>

@@ -8,6 +8,25 @@ node_modules/
 *.env
 !*.env.example
 atlas-credentials.env
+*credentials*.json
+*credentials*.env
+*.local
+
+# Private keys, certificates & database dumps
+*.pem
+*.key
+*.p12
+*.crt
+*.sql
+*.dump
+*.bson
+dump/
+backups/
+
+# Archives & backups
+*.zip
+*.tar.gz
+blogify-zip.zip
 
 # Logs & runtime artifacts
 npm-debug.log*
@@ -16,7 +35,6 @@ yarn-error.log*
 .DS_Store
 Thumbs.db
 
-# Local archive & temporary uploads
-blogify-zip.zip
+# User uploads
 public/uploads/*
 !public/uploads/.gitkeep

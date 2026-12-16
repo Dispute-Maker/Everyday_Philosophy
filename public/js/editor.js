@@ -34,7 +34,7 @@
       var match = title.trim().match(/[A-Za-z0-9]/);
       if (match) return match[0].toUpperCase();
     }
-    return "B";
+    return "E";
   }
 
   function formatToday() {
@@ -51,9 +51,10 @@
 
     var titleInput = form.querySelector("#title");
     var topicInput = form.querySelector("#topic");
-    var tagsInput = form.querySelector("#tags");
     var bodyInput = form.querySelector("#body");
     var fileInput = form.querySelector("#coverImage");
+    var intentInput = form.querySelector("[data-intent-input]");
+    var removeCoverFlag = form.querySelector("[data-cover-remove-flag]");
 
     var titleCountEl = document.querySelector("[data-title-count]");
     var wordCountEl = document.querySelector("[data-word-count]");
@@ -84,21 +85,26 @@
     var previewTitleEl = document.querySelector("[data-preview-title]");
     var previewDateEl = document.querySelector("[data-preview-date]");
     var previewReadTimeEl = document.querySelector("[data-preview-read-time]");
+    var previewCoverWrap = document.querySelector("[data-preview-cover-wrap]");
     var previewMediaFrame = document.querySelector("[data-preview-media-frame]");
     var previewMediaImg = document.querySelector("[data-preview-media-img]");
     var previewMonogramEl = document.querySelector("[data-preview-monogram]");
     var previewProseEl = document.querySelector("[data-preview-prose]");
-    var previewTagsWrap = document.querySelector("[data-preview-tags-wrap]");
-    var previewTagsEl = document.querySelector("[data-preview-tags]");
 
+    var submitButtons = Array.prototype.slice.call(
+      document.querySelectorAll("[data-submit-intent]")
+    );
     var publishButtons = Array.prototype.slice.call(
       document.querySelectorAll("[data-publish-btn]")
     );
-    var formatButtons = Array.prototype.slice.call(
-      document.querySelectorAll("[data-format-action]")
+    var draftButtons = Array.prototype.slice.call(
+      document.querySelectorAll("[data-draft-btn]")
     );
 
+    var existingCoverUrl = (form.getAttribute("data-existing-cover") || "").trim();
+    var publishBusyLabel = form.getAttribute("data-publish-busy") || "Publishing…";
     var currentObjectUrl = null;
+    var activeIntent = "published";
     var isSubmitting = false;
 
     function revokeCurrentUrl() {
@@ -106,6 +112,17 @@
         URL.revokeObjectURL(currentObjectUrl);
         currentObjectUrl = null;
       }
+    }
+
+    function getActiveCoverPreviewUrl() {
+      if (currentObjectUrl) return currentObjectUrl;
+      if (
+        existingCoverUrl &&
+        (!removeCoverFlag || removeCoverFlag.value !== "1")
+      ) {
+        return existingCoverUrl;
+      }
+      return "";
     }
 
     function setFieldError(input, errorEl, message) {
@@ -146,7 +163,7 @@
     function autoResizeTextarea() {
       if (!bodyInput) return;
       bodyInput.style.height = "auto";
-      var minHeight = 340;
+      var minHeight = 360;
       var nextHeight = Math.max(minHeight, bodyInput.scrollHeight);
       bodyInput.style.height = nextHeight + "px";
     }
@@ -160,7 +177,8 @@
       var minutes = words > 0 ? Math.max(1, Math.ceil(words / 200)) : 0;
 
       if (titleCountEl) {
-        titleCountEl.textContent = titleLen + " / " + RECOMMENDED_TITLE_MAX + " characters";
+        titleCountEl.textContent =
+          titleLen + " / " + RECOMMENDED_TITLE_MAX + " characters";
         titleCountEl.classList.toggle(
           "is-warning",
           titleLen > RECOMMENDED_TITLE_MAX
@@ -182,10 +200,13 @@
       }
     }
 
-    function resetCoverSelection() {
+    function resetCoverSelection(markRemoved) {
       revokeCurrentUrl();
       if (fileInput) {
         fileInput.value = "";
+      }
+      if (markRemoved && removeCoverFlag) {
+        removeCoverFlag.value = "1";
       }
       if (previewImg) {
         previewImg.removeAttribute("src");
@@ -202,12 +223,20 @@
       setCoverError("");
 
       if (!file) {
-        resetCoverSelection();
+        if (existingCoverUrl && (!removeCoverFlag || removeCoverFlag.value !== "1")) {
+          if (previewImg) previewImg.src = existingCoverUrl;
+          if (previewNameEl) previewNameEl.textContent = "Current cover image";
+          if (previewSizeEl) previewSizeEl.textContent = "";
+          if (dropzone) dropzone.hidden = true;
+          if (previewCard) previewCard.hidden = false;
+        } else {
+          resetCoverSelection(false);
+        }
         return;
       }
 
       if (!file.type || file.type.indexOf("image/") !== 0) {
-        resetCoverSelection();
+        resetCoverSelection(false);
         setCoverError(
           "Unsupported file format. Please choose a JPG, PNG, WebP, or GIF image."
         );
@@ -215,7 +244,7 @@
       }
 
       if (file.size > MAX_FILE_BYTES) {
-        resetCoverSelection();
+        resetCoverSelection(false);
         setCoverError(
           "This image exceeds the 8 MB upload limit (" +
             formatBytes(file.size) +
@@ -226,6 +255,9 @@
 
       revokeCurrentUrl();
       currentObjectUrl = URL.createObjectURL(file);
+      if (removeCoverFlag) {
+        removeCoverFlag.value = "0";
+      }
 
       if (previewImg) {
         previewImg.src = currentObjectUrl;
@@ -258,7 +290,7 @@
     if (previewImg) {
       previewImg.addEventListener("error", function () {
         if (!currentObjectUrl) return;
-        resetCoverSelection();
+        resetCoverSelection(false);
         setCoverError(
           "We could not preview this image. The file may be corrupted or unsupported."
         );
@@ -320,106 +352,28 @@
     if (removeBtn) {
       removeBtn.addEventListener("click", function () {
         setCoverError("");
-        resetCoverSelection();
+        resetCoverSelection(true);
         if (dropzone) {
           dropzone.focus();
         }
       });
     }
 
-    // Plain-text formatting helpers (100% compatible with views/blog.ejs rendering)
-    function applyPlainTextFormat(action) {
-      if (!bodyInput) return;
-
-      var start = bodyInput.selectionStart;
-      var end = bodyInput.selectionEnd;
-      var value = bodyInput.value;
-      var selected = value.slice(start, end);
-      var replacement = "";
-      var cursorOffsetStart = start;
-      var cursorOffsetEnd = end;
-
-      if (action === "paragraph") {
-        replacement = "\n\n";
-        cursorOffsetStart = start + replacement.length;
-        cursorOffsetEnd = cursorOffsetStart;
-      } else if (action === "divider") {
-        var prefix = start > 0 && value.slice(start - 2, start) !== "\n\n" ? "\n\n" : "";
-        replacement = prefix + "* * *\n\n";
-        cursorOffsetStart = start + replacement.length;
-        cursorOffsetEnd = cursorOffsetStart;
-      } else if (action === "bullet") {
-        if (selected) {
-          replacement = selected
-            .split("\n")
-            .map(function (line) {
-              var trimmed = line.trim();
-              if (!trimmed) return "";
-              return trimmed.indexOf("• ") === 0 ? trimmed : "• " + trimmed;
-            })
-            .join("\n");
-          cursorOffsetStart = start;
-          cursorOffsetEnd = start + replacement.length;
-        } else {
-          var bulletPrefix = start > 0 && value[start - 1] !== "\n" ? "\n• " : "• ";
-          replacement = bulletPrefix;
-          cursorOffsetStart = start + replacement.length;
-          cursorOffsetEnd = cursorOffsetStart;
-        }
-      } else if (action === "numbered") {
-        if (selected) {
-          var itemNum = 1;
-          replacement = selected
-            .split("\n")
-            .map(function (line) {
-              var trimmed = line.trim();
-              if (!trimmed) return "";
-              var result = itemNum + ". " + trimmed.replace(/^\d+\.\s+/, "");
-              itemNum += 1;
-              return result;
-            })
-            .join("\n");
-          cursorOffsetStart = start;
-          cursorOffsetEnd = start + replacement.length;
-        } else {
-          var numPrefix = start > 0 && value[start - 1] !== "\n" ? "\n1. " : "1. ";
-          replacement = numPrefix;
-          cursorOffsetStart = start + replacement.length;
-          cursorOffsetEnd = cursorOffsetStart;
-        }
-      } else if (action === "quote") {
-        var quoteText = selected.trim() || "Add a memorable line here";
-        var needsLeadingBreak = start > 0 && value.slice(start - 2, start) !== "\n\n";
-        replacement = (needsLeadingBreak ? "\n\n" : "") + "“" + quoteText + "”\n\n";
-        if (selected.trim()) {
-          cursorOffsetStart = start + replacement.length;
-          cursorOffsetEnd = cursorOffsetStart;
-        } else {
-          var innerStart = start + (needsLeadingBreak ? 3 : 1);
-          cursorOffsetStart = innerStart;
-          cursorOffsetEnd = innerStart + quoteText.length;
-        }
-      }
-
-      bodyInput.value = value.slice(0, start) + replacement + value.slice(end);
-      bodyInput.focus();
-      bodyInput.setSelectionRange(cursorOffsetStart, cursorOffsetEnd);
-      autoResizeTextarea();
-      updateMetrics();
-      setFieldError(bodyInput, bodyErrorEl, "");
-    }
-
-    formatButtons.forEach(function (button) {
+    submitButtons.forEach(function (button) {
       button.addEventListener("click", function () {
-        applyPlainTextFormat(button.getAttribute("data-format-action"));
+        var intent = button.getAttribute("data-submit-intent");
+        if (intent === "draft" || intent === "published") {
+          activeIntent = intent;
+          if (intentInput) {
+            intentInput.value = intent;
+          }
+        }
       });
     });
 
-    // Live Preview rendering using safe DOM construction
     function renderLivePreview() {
       var rawTitle = titleInput ? titleInput.value.trim() : "";
       var rawTopic = topicInput ? topicInput.value.replace(/\s+/g, " ").trim() : "";
-      var rawTags = tagsInput ? tagsInput.value : "";
       var rawBody = bodyInput ? bodyInput.value : "";
       var words = countWords(rawBody);
       var readTimeText =
@@ -436,7 +390,7 @@
       }
 
       if (previewTitleEl) {
-        previewTitleEl.textContent = rawTitle || "Untitled story";
+        previewTitleEl.textContent = rawTitle || "Untitled writing";
         previewTitleEl.classList.toggle("is-placeholder", !rawTitle);
       }
 
@@ -452,9 +406,13 @@
         previewMonogramEl.textContent = getMonogram(rawTitle);
       }
 
+      var coverUrl = getActiveCoverPreviewUrl();
+      if (previewCoverWrap) {
+        previewCoverWrap.hidden = !coverUrl;
+      }
       if (previewMediaFrame && previewMediaImg) {
-        if (currentObjectUrl) {
-          previewMediaImg.src = currentObjectUrl;
+        if (coverUrl) {
+          previewMediaImg.src = coverUrl;
           previewMediaImg.alt = rawTitle || "Cover image preview";
           previewMediaFrame.classList.remove("is-fallback");
         } else {
@@ -473,7 +431,7 @@
           var emptyNote = document.createElement("p");
           emptyNote.className = "studio-preview__empty";
           emptyNote.textContent =
-            "Nothing written yet. Switch back to Write to start composing your story.";
+            "Nothing written yet. Return to Write to begin your page.";
           previewProseEl.appendChild(emptyNote);
         } else {
           paragraphs.forEach(function (paragraph) {
@@ -487,30 +445,6 @@
             });
             previewProseEl.appendChild(pEl);
           });
-        }
-      }
-
-      if (previewTagsWrap && previewTagsEl) {
-        while (previewTagsEl.firstChild) {
-          previewTagsEl.removeChild(previewTagsEl.firstChild);
-        }
-        var parsedTags = rawTags
-          .split(",")
-          .map(function (item) {
-            return item.replace(/^#+/, "").replace(/\s+/g, " ").trim();
-          })
-          .filter(Boolean)
-          .slice(0, 5);
-        if (parsedTags.length > 0) {
-          parsedTags.forEach(function (tagLabel) {
-            var span = document.createElement("span");
-            span.className = "topic-filter-chip";
-            span.textContent = tagLabel;
-            previewTagsEl.appendChild(span);
-          });
-          previewTagsWrap.hidden = false;
-        } else {
-          previewTagsWrap.hidden = true;
         }
       }
     }
@@ -582,6 +516,18 @@
         return;
       }
 
+      if (event.submitter) {
+        var submitterIntent = event.submitter.getAttribute("data-submit-intent");
+        if (submitterIntent === "draft" || submitterIntent === "published") {
+          activeIntent = submitterIntent;
+        }
+      }
+
+      if (intentInput) {
+        intentInput.value = activeIntent;
+      }
+
+      var isDraft = activeIntent === "draft";
       var titleVal = titleInput ? titleInput.value.trim() : "";
       var bodyVal = bodyInput ? bodyInput.value.trim() : "";
       var firstInvalid = null;
@@ -590,18 +536,20 @@
         setFieldError(
           titleInput,
           titleErrorEl,
-          "Please give your story a title before publishing."
+          isDraft
+            ? "Give your draft a title before saving."
+            : "Please enter a title before publishing."
         );
         firstInvalid = firstInvalid || titleInput;
       } else {
         setFieldError(titleInput, titleErrorEl, "");
       }
 
-      if (!bodyVal) {
+      if (!isDraft && !bodyVal) {
         setFieldError(
           bodyInput,
           bodyErrorEl,
-          "Please write your story body before publishing."
+          "Write a few thoughts in the body before publishing, or save this as a draft."
         );
         firstInvalid = firstInvalid || bodyInput;
       } else {
@@ -611,7 +559,11 @@
       if (firstInvalid) {
         event.preventDefault();
         setActiveMode("write");
-        setFormStatus("Please complete the highlighted fields before publishing.");
+        setFormStatus(
+          isDraft
+            ? "Add a title so we can save your draft."
+            : "Please complete the highlighted fields before publishing."
+        );
         firstInvalid.focus();
         return;
       }
@@ -619,11 +571,20 @@
       isSubmitting = true;
       setFormStatus("");
 
-      publishButtons.forEach(function (button) {
+      submitButtons.forEach(function (button) {
         button.disabled = true;
         button.setAttribute("aria-busy", "true");
-        button.textContent = "Publishing…";
       });
+
+      if (isDraft) {
+        draftButtons.forEach(function (button) {
+          button.textContent = "Saving draft…";
+        });
+      } else {
+        publishButtons.forEach(function (button) {
+          button.textContent = publishBusyLabel;
+        });
+      }
     });
 
     window.addEventListener("beforeunload", revokeCurrentUrl);

@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" width="1200" height="900" role="img" aria-label="Conceptual illustration of an open book whose pages release cobalt star constellations, orbital ochre paths, and a botanical olive sprig">
+  <defs>
+    <filter id="grainConstellation" x="0%" y="0%" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.72" numOctaves="3" stitchTiles="stitch" result="noise"/>
+      <feColorMatrix type="saturate" values="0" in="noise" result="grayNoise"/>
+      <feComponentTransfer in="grayNoise" result="softNoise">
+        <feFuncA type="table" tableValues="0 0.055"/>
+      </feComponentTransfer>
+      <feBlend mode="multiply" in="SourceGraphic" in2="softNoise"/>
+    </filter>
+  </defs>
+
+  <g filter="url(#grainConstellation)">
+    <rect width="1200" height="900" fill="#F6F2EA"/>
+    <rect x="44" y="44" width="1112" height="812" fill="none" stroke="#1B1B18" stroke-opacity="0.12" stroke-width="1.5"/>
+
+    <!-- Deep Prussian cobalt night arch rising from the open book -->
+    <path d="M224 624 A 376 376 0 0 1 976 624 Z" fill="#1E4D7B"/>
+
+    <!-- Orbital ochre rings -->
+    <ellipse cx="600" cy="410" rx="284" ry="118" transform="rotate(-18, 600, 410)" fill="none" stroke="#C4832A" stroke-opacity="0.72" stroke-width="2"/>
+    <ellipse cx="600" cy="410" rx="212" ry="88" transform="rotate(24, 600, 410)" fill="none" stroke="#F6F2EA" stroke-opacity="0.42" stroke-width="1.5" stroke-dasharray="5 7"/>
+
+    <!-- Constellation geometry connecting thinkers across eras -->
+    <g stroke="#F6F2EA" stroke-opacity="0.58" stroke-width="1.5" fill="none">
+      <polyline points="376,472 464,344 592,390 718,314 824,438"/>
+      <line x1="464" y1="344" x2="600" y2="236"/>
+      <line x1="600" y1="236" x2="718" y2="314"/>
+      <line x1="592" y1="390" x2="600" y2="548"/>
+    </g>
+
+    <!-- Illuminated stars & planets -->
+    <circle cx="600" cy="236" r="24" fill="#C4832A"/>
+    <circle cx="464" cy="344" r="9" fill="#F6F2EA"/>
+    <circle cx="718" cy="314" r="11" fill="#F6F2EA"/>
+    <circle cx="592" cy="390" r="8" fill="#B84A32"/>
+    <circle cx="376" cy="472" r="7" fill="#C4832A"/>
+    <circle cx="824" cy="438" r="7" fill="#C4832A"/>
+    <circle cx="516" cy="270" r="3.5" fill="#F6F2EA"/>
+    <circle cx="688" cy="242" r="3" fill="#F6F2EA"/>
+    <circle cx="776" cy="378" r="3.5" fill="#F6F2EA"/>
+    <circle cx="418" cy="404" r="3" fill="#F6F2EA"/>
+
+    <!-- Sage olive branch rising through the constellation -->
+    <g fill="#5E7259" stroke="#F6F2EA" stroke-opacity="0.25" stroke-width="1">
+      <path d="M600 618 C 594 520, 622 444, 654 366" fill="none" stroke="#8AA384" stroke-width="3" stroke-linecap="round"/>
+      <ellipse cx="628" cy="492" rx="22" ry="9" transform="rotate(-32, 628, 492)"/>
+      <ellipse cx="586" cy="524" rx="20" ry="8" transform="rotate(28, 586, 524)"/>
+      <ellipse cx="652" cy="426" rx="20" ry="8" transform="rotate(-24, 652, 426)"/>
+      <ellipse cx="614" cy="442" rx="18" ry="8" transform="rotate(34, 614, 442)"/>
+    </g>
+
+    <!-- Open linen-bound book resting in foreground -->
+    <g transform="translate(600, 640)">
+      <!-- Subtle shadow -->
+      <ellipse cx="0" cy="108" rx="346" ry="26" fill="#1B1B18" fill-opacity="0.12"/>
+      <!-- Book cover -->
+      <path d="M-336 42 L0 94 L336 42 L316 74 L0 116 L-316 74 Z" fill="#1B1B18"/>
+      <!-- Left page block -->
+      <path d="M-310 24 C -204 -18, -86 -8, 0 46 L 0 88 C -88 38, -206 28, -310 56 Z" fill="#FAF7F2" stroke="#1B1B18" stroke-opacity="0.25" stroke-width="1.5"/>
+      <!-- Right page block -->
+      <path d="M310 24 C 204 -18, 86 -8, 0 46 L 0 88 C 88 38, 206 28, 310 56 Z" fill="#EFE8DA" stroke="#1B1B18" stroke-opacity="0.25" stroke-width="1.5"/>
+      <!-- Rising loose paper page catching light -->
+      <path d="M0 46 C -54 -28, -148 -58, -238 -36 C -160 -2, -74 8, 0 46 Z" fill="#FAF7F2" stroke="#1B1B18" stroke-opacity="0.18" stroke-width="1.2"/>
+      <!-- Vermilion bookmark ribbon -->
+      <path d="M24 62 L 42 138 L 28 124 L 12 140 Z" fill="#B84A32"/>
+    </g>
+  </g>
+</svg>

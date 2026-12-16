@@ -21,6 +21,8 @@ const commentSchema = new Schema(
   { timestamps: true }
 );
 
+commentSchema.index({ blogId: 1, createdAt: 1 });
+
 const MongooseComment = model("comment", commentSchema);
 
 function populateComment(doc) {
@@ -74,6 +76,20 @@ const Comment = {
       populate: async () => matched.map(populateComment),
       then: (resolve, reject) => Promise.resolve(matched).then(resolve, reject),
     };
+  },
+  async deleteByBlogId(blogId) {
+    if (!blogId) return;
+    if (isDbConnected()) {
+      if (!mongoose.isValidObjectId(blogId)) return;
+      await MongooseComment.deleteMany({ blogId });
+      return;
+    }
+    const target = String(blogId);
+    for (let i = memoryStore.comments.length - 1; i >= 0; i -= 1) {
+      if (String(memoryStore.comments[i].blogId) === target) {
+        memoryStore.comments.splice(i, 1);
+      }
+    }
   },
 };
 

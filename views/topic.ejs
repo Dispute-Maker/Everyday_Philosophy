@@ -7,7 +7,7 @@
 <html lang="en">
 <head>
   <%- include('./partials/head') %>
-  <title><%= topicLabel %> — Topics — Blogify</title>
+  <title><%= topicLabel %> — Themes — Everyday Philosophy</title>
 </head>
 
 <body class="editorial-page">
@@ -17,9 +17,9 @@
     <section class="profile-banner" aria-labelledby="topic-page-heading">
       <div class="page-container">
         <div class="topic-banner__back">
-          <a class="article-back-link" href="/topics">
+          <a class="article-back-link" href="/explore">
             <span class="article-back-link__arrow" aria-hidden="true">&larr;</span>
-            All topics
+            Back to Explore
           </a>
         </div>
 
@@ -96,8 +96,8 @@
               No published stories use this topic or tag yet. Sign in to publish the first perspective on <%= topicLabel %>, or browse the full archive.
             </p>
             <div class="empty-state__actions">
-              <a class="btn-editorial btn-editorial-primary" href="<%= locals.user ? '/blog/add-new' : '/user/signin' %>">Write a Story</a>
-              <a class="btn-editorial btn-editorial-secondary" href="/">Browse All Stories</a>
+              <a class="btn-editorial btn-editorial-primary" href="/blog/add-new">Write</a>
+              <a class="btn-editorial btn-editorial-secondary" href="/explore">Explore All Writings</a>
             </div>
           </div>
         <% } %>

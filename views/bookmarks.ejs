@@ -33,7 +33,7 @@
     if (blog && blog.createdBy && blog.createdBy.fullName) {
       return blog.createdBy.fullName;
     }
-    return "Blogify Writer";
+    return "Everyday Philosophy Writer";
   }
 
   function getAuthorAvatar(blog) {
@@ -63,14 +63,14 @@
       const match = title.trim().match(/[A-Za-z0-9]/);
       if (match) return match[0].toUpperCase();
     }
-    return "B";
+    return "E";
   }
 %>
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <%- include('./partials/head') %>
-  <title>Reading List — Blogify</title>
+  <title>Reading List — Everyday Philosophy</title>
 </head>
 
 <body class="editorial-page">
@@ -91,8 +91,8 @@
           </div>
 
           <div class="profile-banner__actions">
-            <a class="btn-editorial btn-editorial-primary" href="/">Explore Stories</a>
-            <a class="btn-editorial btn-editorial-secondary" href="/user/dashboard">Dashboard</a>
+            <a class="btn-editorial btn-editorial-primary" href="/explore">Explore</a>
+            <a class="btn-editorial btn-editorial-secondary" href="/user/dashboard">My Writings</a>
           </div>
         </div>
       </div>
@@ -145,7 +145,7 @@
             Save stories you want to revisit later by clicking the bookmark button on any article or story card.
           </p>
           <div class="empty-state__actions">
-            <a class="btn-editorial btn-editorial-primary" href="/">Discover Stories</a>
+            <a class="btn-editorial btn-editorial-primary" href="/explore">Explore Writings</a>
             <a class="btn-editorial btn-editorial-secondary" href="/search">Search Archive</a>
           </div>
         </div>

@@ -6,7 +6,7 @@
 <html lang="en">
 <head>
   <%- include('./partials/head') %>
-  <title>Explore Topics — Blogify</title>
+  <title>Explore Themes — Everyday Philosophy</title>
 </head>
 
 <body class="editorial-page">
@@ -17,9 +17,9 @@
       <div class="page-container">
         <div class="search-hero__inner">
           <p class="profile-banner__kicker">Open Discovery</p>
-          <h1 class="profile-banner__title" id="topics-page-heading">Explore Topics</h1>
+          <h1 class="profile-banner__title" id="topics-page-heading">Explore Themes &amp; Topics</h1>
           <p class="search-hero__lead">
-            Blogify is open to every subject. Topics and tags grow organically from what authors publish, making it easy to follow threads of interest across the archive.
+            Everyday Philosophy begins with life and stays open to every subject. Themes and tags grow organically from what readers and writers publish.
           </p>
 
           <div class="home-hero__actions">
@@ -79,11 +79,11 @@
             </div>
             <h3 class="empty-state__title">No topics added yet</h3>
             <p class="empty-state__description">
-              Topics appear here automatically as writers publish stories with optional topics or tags. Anyone can write about any subject on Blogify.
+              Topics appear here automatically as writers publish stories with optional topics or tags. Anyone can write about any subject on Everyday Philosophy.
             </p>
             <div class="empty-state__actions">
-              <a class="btn-editorial btn-editorial-primary" href="<%= locals.user ? '/blog/add-new' : '/user/signin' %>">Write a Story</a>
-              <a class="btn-editorial btn-editorial-secondary" href="/">Browse All Stories</a>
+              <a class="btn-editorial btn-editorial-primary" href="/blog/add-new">Write</a>
+              <a class="btn-editorial btn-editorial-secondary" href="/explore">Explore Writings</a>
             </div>
           </div>
         <% } %>

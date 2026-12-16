@@ -85,17 +85,55 @@ function slugToLooseMatchRegex(slug) {
   return new RegExp(`^[^a-z0-9]*${tokens.join("[^a-z0-9]+")}[^a-z0-9]*$`, "i");
 }
 
-function isSameOriginMutation(req) {
-  const origin = req.headers.origin;
-  if (!origin) return true;
-  const host = req.headers["x-forwarded-host"] || req.headers.host;
-  if (!host) return false;
+function sanitizeMediaUrl(rawUrl, fallback = "") {
+  if (typeof rawUrl !== "string") return fallback;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return fallback;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//") && !trimmed.startsWith("/\\")) {
+    return trimmed;
+  }
   try {
-    const parsedOrigin = new URL(origin);
-    return parsedOrigin.host === host;
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:") {
+      return trimmed;
+    }
   } catch {
+    return fallback;
+  }
+  return fallback;
+}
+
+function isSameOriginMutation(req) {
+  const host = req.headers["x-forwarded-host"] || req.headers.host;
+  const origin = req.headers.origin;
+  const referer = req.headers.referer;
+  const fetchSite = req.headers["sec-fetch-site"];
+
+  if (typeof origin === "string" && origin.trim()) {
+    if (!host || origin === "null") return false;
+    try {
+      const parsedOrigin = new URL(origin);
+      return parsedOrigin.host === host;
+    } catch {
+      return false;
+    }
+  }
+
+  if (typeof referer === "string" && referer.trim()) {
+    if (!host) return false;
+    try {
+      const parsedReferer = new URL(referer);
+      return parsedReferer.host === host;
+    } catch {
+      return false;
+    }
+  }
+
+  if (typeof fetchSite === "string" && fetchSite.toLowerCase() === "cross-site") {
     return false;
   }
+
+  return true;
 }
 
 function expectsJsonResponse(req) {
@@ -134,11 +172,32 @@ function decorateStory(blog, currentUserId, bookmarkedIdSet) {
   const coverImageAlt =
     typeof plain.coverImageAlt === "string" ? plain.coverImageAlt.trim() : "";
 
+  const coverImageURL = sanitizeMediaUrl(plain.coverImageURL, "");
+  if (
+    plain.createdBy &&
+    typeof plain.createdBy === "object" &&
+    plain.createdBy._bsontype !== "ObjectId" &&
+    typeof plain.createdBy.fullName === "string"
+  ) {
+    plain.createdBy = {
+      ...plain.createdBy,
+      profileImageURL: sanitizeMediaUrl(
+        plain.createdBy.profileImageURL,
+        "/images/default.png"
+      ),
+    };
+  }
+
   // Omit raw liker user IDs from template data
   delete plain.likes;
 
+  const status = plain.status === "draft" ? "draft" : "published";
+
   return {
     ...plain,
+    status,
+    isDraft: status === "draft",
+    coverImageURL,
     topic,
     topicSlug,
     tags,
@@ -240,7 +299,7 @@ function extractAuthorDirectory(stories, limit = 6) {
 
   for (const story of stories) {
     const author = story && story.createdBy;
-    if (!author || !author._id) continue;
+    if (!author || author._bsontype === "ObjectId" || !author._id) continue;
     const authorId = String(author._id);
     const storyDate = new Date(story.createdAt || 0).getTime();
     const likes = Number(story.likeCount) || 0;
@@ -249,7 +308,7 @@ function extractAuthorDirectory(stories, limit = 6) {
     if (!entry) {
       entry = {
         _id: author._id,
-        fullName: author.fullName || "Blogify Author",
+        fullName: author.fullName || "Everyday Philosophy Writer",
         profileImageURL: author.profileImageURL || "/images/default.png",
         isEditorialAccount: Boolean(author.isEditorialAccount),
         storyCount: 0,
@@ -362,6 +421,28 @@ function getSafeReturnUrl(req, fallback = "/") {
   return fallback;
 }
 
+function sanitizeRelativeNextUrl(raw, fallback = "/explore") {
+  if (typeof raw !== "string") return fallback;
+  const trimmed = raw.trim();
+  if (
+    !trimmed ||
+    !trimmed.startsWith("/") ||
+    trimmed.startsWith("//") ||
+    trimmed.startsWith("/\\") ||
+    /[\u0000-\u001F\u007F]/.test(trimmed)
+  ) {
+    return fallback;
+  }
+  if (
+    trimmed.startsWith("/user/signin") ||
+    trimmed.startsWith("/user/signup") ||
+    trimmed.startsWith("/user/logout")
+  ) {
+    return fallback;
+  }
+  return trimmed;
+}
+
 module.exports = {
   MAX_TOPIC_LENGTH,
   MAX_TAG_LENGTH,
@@ -373,6 +454,7 @@ module.exports = {
   normalizeTags,
   storyMatchesTopicSlug,
   slugToLooseMatchRegex,
+  sanitizeMediaUrl,
   isSameOriginMutation,
   expectsJsonResponse,
   decorateStory,
@@ -382,4 +464,5 @@ module.exports = {
   extractAuthorDirectory,
   findRelatedStories,
   getSafeReturnUrl,
+  sanitizeRelativeNextUrl,
 };
