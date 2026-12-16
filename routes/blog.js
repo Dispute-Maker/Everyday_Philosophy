@@ -3,6 +3,7 @@ const router = express.Router();
 const Blog = require("../models/blog");
 const Comment = require("../models/comment");
 const User = require("../models/user");
+const Vote = require("../models/vote");
 const { requireAuthentication } = require("../middleware/authentication");
 const {
   isSameOriginMutation,
@@ -19,6 +20,7 @@ const {
   createImageUploadMiddleware,
   cleanupUploadedFile,
   cleanupUploadedUrl,
+  persistUploadedImage,
 } = require("../services/uploadSecurity");
 const { createRateLimiter } = require("../services/rateLimiter");
 
@@ -187,6 +189,10 @@ router.post(
         });
       }
 
+      const persistedCoverURL = req.file
+        ? (await persistUploadedImage(req.file, req.user._id)) || ""
+        : "";
+
       const blog = await Blog.create({
         title,
         body: rawBody,
@@ -194,7 +200,7 @@ router.post(
         tags,
         status,
         createdBy: req.user._id,
-        coverImageURL: req.file ? `/uploads/${req.file.filename}` : "",
+        coverImageURL: persistedCoverURL,
       });
 
       if (status === "draft") {
@@ -368,7 +374,8 @@ router.post(
       };
 
       if (req.file) {
-        updates.coverImageURL = `/uploads/${req.file.filename}`;
+        updates.coverImageURL =
+          (await persistUploadedImage(req.file, req.user._id)) || "";
       } else if (removeCoverImage) {
         updates.coverImageURL = "";
       }
@@ -463,6 +470,7 @@ router.post("/:id/delete", writeRateLimiter, async (req, res, next) => {
     await Promise.all([
       Blog.deleteById(req.params.id),
       Comment.deleteByBlogId(req.params.id),
+      Vote.deleteByBlogId(req.params.id),
     ]);
 
     if (coverURL) {

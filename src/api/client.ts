@@ -1,0 +1,264 @@
+import type {
+  AuthUser,
+  CommentItem,
+  PostSummary,
+  PostsListResponse,
+  ReportItem,
+  ThemeItem,
+} from "../types";
+
+export class ApiError extends Error {
+  status: number;
+  redirectTo?: string;
+
+  constructor(message: string, status: number, redirectTo?: string) {
+    super(message);
+    this.status = status;
+    this.redirectTo = redirectTo;
+  }
+}
+
+async function request<T>(
+  url: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const headers = new Headers(options.headers || {});
+  headers.set("Accept", "application/json");
+  headers.set("X-Requested-With", "XMLHttpRequest");
+
+  const isFormData =
+    typeof FormData !== "undefined" && options.body instanceof FormData;
+  if (options.body && !isFormData && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  const response = await fetch(url, {
+    credentials: "include",
+    ...options,
+    headers,
+  });
+
+  const contentType = response.headers.get("content-type") || "";
+  const isJson = contentType.includes("application/json");
+  const payload = isJson ? await response.json().catch(() => null) : null;
+
+  if (!response.ok) {
+    const message =
+      (payload && typeof payload.error === "string" && payload.error) ||
+      `Request failed (${response.status})`;
+    throw new ApiError(message, response.status, payload?.redirectTo);
+  }
+
+  return payload as T;
+}
+
+export const api = {
+  getMe() {
+    return request<{ user: AuthUser | null }>("/api/auth/me");
+  },
+
+  signup(data: { fullName: string; email: string; password: string }) {
+    return request<{ user: AuthUser }>("/api/auth/signup", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  },
+
+  signin(data: { email: string; password: string }) {
+    return request<{ user: AuthUser }>("/api/auth/signin", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  },
+
+  logout() {
+    return request<{ ok: boolean }>("/api/auth/logout", {
+      method: "POST",
+    });
+  },
+
+  getPosts(params: {
+    sort?: string;
+    topic?: string;
+    q?: string;
+    page?: number;
+    limit?: number;
+  }) {
+    const search = new URLSearchParams();
+    if (params.sort) search.set("sort", params.sort);
+    if (params.topic) search.set("topic", params.topic);
+    if (params.q) search.set("q", params.q);
+    if (params.page) search.set("page", String(params.page));
+    if (params.limit) search.set("limit", String(params.limit));
+    const qs = search.toString();
+    return request<PostsListResponse>(`/api/posts${qs ? `?${qs}` : ""}`);
+  },
+
+  getThemes() {
+    return request<{
+      themes: ThemeItem[];
+      canonicalThemes: Array<{ slug: string; label: string; description: string }>;
+      totalPosts: number;
+    }>("/api/posts/themes");
+  },
+
+  getPost(id: string) {
+    return request<{
+      post: PostSummary;
+      comments: CommentItem[];
+      commentCount: number;
+      relatedPosts: PostSummary[];
+      isOwner: boolean;
+    }>(`/api/posts/${encodeURIComponent(id)}`);
+  },
+
+  createPost(formData: FormData) {
+    return request<{ post: PostSummary }>("/api/posts", {
+      method: "POST",
+      body: formData,
+    });
+  },
+
+  updatePost(id: string, formData: FormData) {
+    return request<{ post: PostSummary }>(
+      `/api/posts/${encodeURIComponent(id)}`,
+      {
+        method: "PATCH",
+        body: formData,
+      }
+    );
+  },
+
+  updatePostStatus(id: string, status: "draft" | "published") {
+    return request<{ post: PostSummary }>(
+      `/api/posts/${encodeURIComponent(id)}/status`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ status }),
+      }
+    );
+  },
+
+  deletePost(id: string) {
+    return request<{ ok: boolean; id: string }>(
+      `/api/posts/${encodeURIComponent(id)}`,
+      {
+        method: "DELETE",
+      }
+    );
+  },
+
+  votePost(id: string, direction: "up" | "down" | "none") {
+    return request<{
+      upvotes: number;
+      downvotes: number;
+      score: number;
+      userVote: -1 | 0 | 1;
+    }>(`/api/posts/${encodeURIComponent(id)}/vote`, {
+      method: "PUT",
+      body: JSON.stringify({ direction }),
+    });
+  },
+
+  addBookmark(id: string) {
+    return request<{ bookmarked: boolean; bookmarkCount: number }>(
+      `/api/posts/${encodeURIComponent(id)}/bookmark`,
+      { method: "POST" }
+    );
+  },
+
+  removeBookmark(id: string) {
+    return request<{ bookmarked: boolean; bookmarkCount: number }>(
+      `/api/posts/${encodeURIComponent(id)}/bookmark`,
+      { method: "DELETE" }
+    );
+  },
+
+  postComment(postId: string, content: string, parentCommentId?: string | null) {
+    return request<{ comment: CommentItem }>(
+      `/api/posts/${encodeURIComponent(postId)}/comments`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          content,
+          parentCommentId: parentCommentId || null,
+        }),
+      }
+    );
+  },
+
+  deleteComment(commentId: string) {
+    return request<{ ok: boolean; deletedCount: number }>(
+      `/api/comments/${encodeURIComponent(commentId)}`,
+      { method: "DELETE" }
+    );
+  },
+
+  getMyWritings() {
+    return request<{
+      published: PostSummary[];
+      drafts: PostSummary[];
+      bookmarkCount: number;
+    }>("/api/me/writings");
+  },
+
+  getMyBookmarks() {
+    return request<{ posts: PostSummary[] }>("/api/me/bookmarks");
+  },
+
+  updateProfile(formData: FormData) {
+    return request<{ user: AuthUser }>("/api/me/profile", {
+      method: "PATCH",
+      body: formData,
+    });
+  },
+
+  getUserProfile(id: string) {
+    return request<{
+      author: {
+        _id: string;
+        fullName: string;
+        bio: string;
+        profileImageURL: string;
+        createdAt: string | null;
+        isEditorialAccount: boolean;
+      };
+      posts: PostSummary[];
+      isOwner: boolean;
+    }>(`/api/users/${encodeURIComponent(id)}`);
+  },
+
+  submitReport(payload: {
+    targetType: "post" | "comment";
+    targetId: string;
+    reason: string;
+    details?: string;
+  }) {
+    return request<{ report: { _id: string } }>("/api/reports", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getAdminReports(status?: string) {
+    const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+    return request<{ reports: ReportItem[] }>(`/api/admin/reports${qs}`);
+  },
+
+  resolveAdminReport(
+    id: string,
+    payload: {
+      status: "resolved" | "dismissed";
+      resolutionNote?: string;
+      removeTarget?: boolean;
+    }
+  ) {
+    return request<{ report: ReportItem }>(
+      `/api/admin/reports/${encodeURIComponent(id)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }
+    );
+  },
+};

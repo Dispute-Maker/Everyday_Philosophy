@@ -1,10 +1,32 @@
 const User = require("../models/user");
 const Blog = require("../models/blog");
+const Vote = require("../models/vote");
 const { isDbConnected } = require("./memoryStore");
 const {
   EDITORIAL_PUBLISHER,
   STARTER_STORIES,
 } = require("../data/starterStories");
+
+async function migrateExistingVotes({ quiet = false } = {}) {
+  try {
+    const allBlogs = await Blog.find({});
+    const { migrated } = await Vote.migrateLegacyLikesToVotes(allBlogs);
+    if (!quiet && migrated > 0) {
+      console.log(
+        `[Everyday Philosophy Migration] Migrated ${migrated} legacy appreciation likes into Vote records.`
+      );
+    }
+    return { migrated };
+  } catch (err) {
+    if (!quiet) {
+      console.warn(
+        "[Everyday Philosophy Migration] Vote migration skipped:",
+        err.message || err
+      );
+    }
+    return { migrated: 0 };
+  }
+}
 
 async function seedEditorialContent({ quiet = false } = {}) {
   const storageMode = isDbConnected() ? "mongodb" : "memory";
@@ -13,6 +35,7 @@ async function seedEditorialContent({ quiet = false } = {}) {
   );
 
   let inserted = 0;
+  let updated = 0;
   let skipped = 0;
 
   for (const story of STARTER_STORIES) {
@@ -22,7 +45,17 @@ async function seedEditorialContent({ quiet = false } = {}) {
       editorialAccount._id
     );
     if (existing) {
-      skipped += 1;
+      const isOfficialStarter =
+        String(existing.createdBy) === String(editorialAccount._id) &&
+        existing.slug === story.slug &&
+        existing.isEditorial !== false;
+
+      if (isOfficialStarter && existing.title !== story.title) {
+        await Blog.updateById(existing._id, { title: story.title });
+        updated += 1;
+      } else {
+        skipped += 1;
+      }
       continue;
     }
 
@@ -47,9 +80,11 @@ async function seedEditorialContent({ quiet = false } = {}) {
     inserted += 1;
   }
 
+  await migrateExistingVotes({ quiet });
+
   if (!quiet) {
     console.log(
-      `[Everyday Philosophy Seed] Mode=${storageMode} | Publisher="${editorialAccount.fullName}" | Inserted=${inserted} | AlreadyPresent=${skipped}`
+      `[Everyday Philosophy Seed] Mode=${storageMode} | Publisher="${editorialAccount.fullName}" | Inserted=${inserted} | UpdatedTitles=${updated} | Unchanged=${skipped}`
     );
   }
 
@@ -57,6 +92,7 @@ async function seedEditorialContent({ quiet = false } = {}) {
     storageMode,
     publisherId: String(editorialAccount._id),
     inserted,
+    updated,
     skipped,
     totalStarterStories: STARTER_STORIES.length,
   };
@@ -64,4 +100,5 @@ async function seedEditorialContent({ quiet = false } = {}) {
 
 module.exports = {
   seedEditorialContent,
+  migrateExistingVotes,
 };

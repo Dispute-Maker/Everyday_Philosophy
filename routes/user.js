@@ -18,6 +18,7 @@ const {
   createImageUploadMiddleware,
   cleanupUploadedFile,
   cleanupUploadedUrl,
+  persistUploadedImage,
 } = require("../services/uploadSecurity");
 const { createRateLimiter } = require("../services/rateLimiter");
 
@@ -406,7 +407,9 @@ router.post(
       const updates = { fullName, bio };
 
       if (req.file) {
-        updates.profileImageURL = `/uploads/${req.file.filename}`;
+        updates.profileImageURL =
+          (await persistUploadedImage(req.file, req.user._id)) ||
+          "/images/default.png";
       } else if (req.body.removeProfileImage === "1") {
         updates.profileImageURL = "/images/default.png";
       }

@@ -7,41 +7,23 @@ const cookieParser = require("cookie-parser");
 // Validate JWT secret configuration on startup (fails fast in production if missing/weak)
 require("./services/authentication");
 
+const apiRoute = require("./routes/api");
 const userRoute = require("./routes/user");
 const blogRoute = require("./routes/blog");
-const Blog = require("./models/blog");
-const User = require("./models/user");
+const MediaAsset = require("./models/mediaAsset");
 const {
   checkForAuthenticationCookie,
-  requireAuthentication,
 } = require("./middleware/authentication");
+const { getClearCookieOptions } = require("./services/authentication");
+const { expectsJsonResponse } = require("./services/storyHelpers");
 const {
-  escapeRegExp,
-  normalizeSearchQuery,
-  slugifyTopic,
-  decorateStories,
-  sortByPopularity,
-  extractTopicDirectory,
-  extractAuthorDirectory,
-  expectsJsonResponse,
-} = require("./services/storyHelpers");
-const { seedEditorialContent } = require("./services/seedEditorialContent");
-const { HERO_PLATES } = require("./data/everydayPhilosophy");
-
-const PUBLISHED_FILTER = { status: { $ne: "draft" } };
-
-function formatSlugLabel(slug) {
-  return String(slug || "")
-    .split("-")
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
-}
+  seedEditorialContent,
+  migrateExistingVotes,
+} = require("./services/seedEditorialContent");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 const IS_PRODUCTION = process.env.NODE_ENV === "production";
-const SEARCH_PAGE_SIZE = 9;
 
 app.set("trust proxy", 1);
 app.disable("x-powered-by");
@@ -100,23 +82,36 @@ function buildAtlasConnectOptions(isLocal) {
     serverSelectionTimeoutMS: isLocal ? 2000 : 10000,
     maxPoolSize: 10,
   };
-  if (typeof process.env.MONGO_DB_NAME === "string" && process.env.MONGO_DB_NAME.trim()) {
+  if (
+    typeof process.env.MONGO_DB_NAME === "string" &&
+    process.env.MONGO_DB_NAME.trim()
+  ) {
     options.dbName = process.env.MONGO_DB_NAME.trim();
   }
   return options;
 }
 
-function runStartupSeed() {
-  if (!SHOULD_AUTO_SEED) return;
-  seedEditorialContent({ quiet: false }).catch((err) => {
-    console.warn("[Everyday Philosophy Seed] Startup seed skipped:", err.message || err);
-  });
+function runStartupBootstrap() {
+  if (SHOULD_AUTO_SEED) {
+    seedEditorialContent({ quiet: false }).catch((err) => {
+      console.warn(
+        "[Everyday Philosophy Seed] Startup seed skipped:",
+        err.message || err
+      );
+    });
+  } else {
+    migrateExistingVotes({ quiet: false }).catch((err) => {
+      console.warn(
+        "[Everyday Philosophy Migration] Vote migration skipped:",
+        err.message || err
+      );
+    });
+  }
 }
 
 let hasEstablishedDbConnection = false;
 
 mongoose.connection.on("error", (err) => {
-  // Initial connect failures are handled cleanly by the connect().catch() handler below
   if (!hasEstablishedDbConnection) return;
   console.warn(
     "[MongoDB Atlas] Runtime connection issue:",
@@ -138,7 +133,7 @@ if (mongoConfig) {
       const dbName = mongoose.connection.name || "default";
       const label = mongoConfig.isLocal ? "MongoDB (local)" : "MongoDB Atlas";
       console.log(`${label} Connected via ${mongoConfig.name} (db: ${dbName})`);
-      runStartupSeed();
+      runStartupBootstrap();
     })
     .catch(async (err) => {
       await mongoose.disconnect().catch(() => {});
@@ -158,7 +153,7 @@ if (mongoConfig) {
           `[Everyday Philosophy] Could not reach MongoDB Atlas via ${mongoConfig.name} (${err.message}) — using in-memory fallback.`
         );
       }
-      runStartupSeed();
+      runStartupBootstrap();
     });
 } else if (IS_PRODUCTION) {
   console.error(
@@ -169,11 +164,8 @@ if (mongoConfig) {
   console.log(
     "[Everyday Philosophy] MONGO_URL not set — running with in-memory fallback (data is ephemeral)."
   );
-  runStartupSeed();
+  runStartupBootstrap();
 }
-
-app.set("view engine", "ejs");
-app.set("views", path.resolve("./views"));
 
 // Baseline security headers (iframe-compatible for preview and production)
 app.use((req, res, next) => {
@@ -188,17 +180,22 @@ app.use((req, res, next) => {
     "Content-Security-Policy",
     [
       "default-src 'self'",
-      "script-src 'self' https://cdn.jsdelivr.net",
+      IS_PRODUCTION
+        ? "script-src 'self' https://cdn.jsdelivr.net"
+        : "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net",
       "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com",
       "img-src 'self' data: blob: https:",
-      "connect-src 'self'",
+      IS_PRODUCTION ? "connect-src 'self'" : "connect-src 'self' ws: wss:",
       "object-src 'none'",
       "base-uri 'self'",
       "form-action 'self'",
     ].join("; ")
   );
-  if (IS_PRODUCTION && (req.secure || req.headers["x-forwarded-proto"] === "https")) {
+  if (
+    IS_PRODUCTION &&
+    (req.secure || req.headers["x-forwarded-proto"] === "https")
+  ) {
     res.setHeader(
       "Strict-Transport-Security",
       "max-age=15552000; includeSubDomains"
@@ -212,7 +209,7 @@ app.use(express.json({ limit: "100kb" }));
 app.use(cookieParser());
 app.use(checkForAuthenticationCookie("token"));
 
-// Serve uploaded images with explicit nosniff & safe headers
+// Serve uploaded images from local disk cache first, then fallback to persistent MongoDB MediaAsset
 app.use(
   "/uploads",
   express.static(path.resolve("./public/uploads"), {
@@ -225,6 +222,29 @@ app.use(
   })
 );
 
+app.get("/uploads/:filename", async (req, res, next) => {
+  try {
+    const safeFilename = path.basename(String(req.params.filename || ""));
+    if (!safeFilename) {
+      return res.status(404).end();
+    }
+    const asset = await MediaAsset.findByFilename(safeFilename);
+    if (!asset || !asset.data) {
+      return res.status(404).end();
+    }
+    const buffer = Buffer.isBuffer(asset.data)
+      ? asset.data
+      : Buffer.from(asset.data.buffer || asset.data);
+    res.setHeader("Content-Type", asset.mimeType || "application/octet-stream");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "public, max-age=604800");
+    return res.send(buffer);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// Serve static public assets (illustrations, default avatar, favicon) without auto-serving index.html
 app.use(
   express.static(path.resolve("./public"), {
     dotfiles: "ignore",
@@ -232,292 +252,109 @@ app.use(
   })
 );
 
-app.use((req, res, next) => {
-  res.locals.currentPath = req.path;
-  res.locals.searchQuery = "";
-  next();
+// Primary REST API for React SPA
+app.use("/api", apiRoute);
+app.use("/api", (req, res) => {
+  return res.status(404).json({ error: "Not found" });
 });
 
-app.get("/", async (req, res, next) => {
-  try {
-    const allBlogs = await Blog.find(PUBLISHED_FILTER).sort({ createdAt: -1 });
-    return res.render("home", {
-      user: req.user || null,
-      heroPlates: HERO_PLATES,
-      totalStories: allBlogs.length,
-    });
-  } catch (err) {
-    return next(err);
-  }
+// Compatibility GET /user/logout + POST legacy endpoints
+app.get("/user/logout", (req, res) => {
+  res.clearCookie("token", getClearCookieOptions(req));
+  return res.redirect("/");
 });
 
-async function renderExplorePage(req, res, next) {
-  try {
-    const sort = req.query.sort === "popular" ? "popular" : "latest";
-    const showAllLatest = req.query.view === "all";
-    const activeTopicSlug = slugifyTopic(
-      typeof req.query.topic === "string" ? req.query.topic : ""
+app.use("/user", (req, res, next) => {
+  if (req.method === "GET") return next();
+  return userRoute(req, res, next);
+});
+
+app.use("/blog", (req, res, next) => {
+  if (req.method === "GET") return next();
+  return blogRoute(req, res, next);
+});
+
+async function startServer() {
+  if (IS_PRODUCTION) {
+    const distPath = path.resolve("./dist");
+    app.use(
+      express.static(distPath, {
+        dotfiles: "ignore",
+        index: false,
+      })
     );
-
-    const [allPublishedBlogs, topicMatchingBlogs, bookmarkIds] = await Promise.all([
-      Blog.find(PUBLISHED_FILTER)
-        .sort({ createdAt: -1 })
-        .populate("createdBy", "fullName bio profileImageURL isEditorialAccount"),
-      activeTopicSlug ? Blog.findByTopicSlug(activeTopicSlug) : Promise.resolve(null),
-      req.user ? User.getBookmarkIds(req.user._id) : Promise.resolve([]),
-    ]);
-
-    const topicDirectory = extractTopicDirectory(allPublishedBlogs);
-    const activeTopicEntry = activeTopicSlug
-      ? topicDirectory.find((t) => t.slug === activeTopicSlug)
-      : null;
-    const activeTopicLabel = activeTopicEntry
-      ? activeTopicEntry.label
-      : activeTopicSlug
-        ? formatSlugLabel(activeTopicSlug)
-        : "";
-
-    const sourceBlogs = activeTopicSlug ? topicMatchingBlogs || [] : allPublishedBlogs;
-    const currentUserId = req.user ? req.user._id : null;
-    const decoratedBlogs = decorateStories(
-      sourceBlogs,
-      currentUserId,
-      bookmarkIds
-    );
-    const allDecoratedBlogs = activeTopicSlug
-      ? decorateStories(allPublishedBlogs, currentUserId, bookmarkIds)
-      : decoratedBlogs;
-
-    const popularBlogs = sortByPopularity(decoratedBlogs).filter(
-      (story) => story.likeCount > 0
-    );
-    const featuredAuthors = extractAuthorDirectory(allDecoratedBlogs, 6);
-
-    return res.render("stories", {
-      user: req.user || null,
-      blogs: decoratedBlogs,
-      popularBlogs,
-      featuredAuthors,
-      topicDirectory,
-      activeTopicSlug,
-      activeTopicLabel,
-      sort,
-      showAllLatest,
+    app.use((req, res, next) => {
+      if (
+        req.method === "GET" &&
+        !req.path.startsWith("/api/") &&
+        !req.path.startsWith("/uploads/")
+      ) {
+        return res.sendFile(path.join(distPath, "index.html"));
+      }
+      return next();
     });
-  } catch (err) {
-    return next(err);
+  } else {
+    const { createServer: createViteServer } = require("vite");
+    const vite = await createViteServer({
+      server: { middlewareMode: true, hmr: false },
+      appType: "spa",
+    });
+    app.use(vite.middlewares);
   }
-}
 
-app.get("/explore", renderExplorePage);
-app.get("/stories", renderExplorePage);
-
-app.get("/thinkers", (req, res) => {
-  return res.redirect("/explore");
-});
-
-app.get("/my-writings", requireAuthentication, (req, res) => {
-  return res.redirect("/user/dashboard");
-});
-
-app.get("/topics", async (req, res, next) => {
-  try {
-    const allBlogs = await Blog.find(PUBLISHED_FILTER).sort({ createdAt: -1 });
-    const topicDirectory = extractTopicDirectory(allBlogs);
-
-    return res.render("topics", {
-      user: req.user || null,
-      topics: topicDirectory,
-      totalStories: allBlogs.length,
-    });
-  } catch (err) {
-    return next(err);
-  }
-});
-
-app.get("/topic/:slug", async (req, res, next) => {
-  try {
-    const slug = slugifyTopic(req.params.slug);
-    if (!slug) {
-      return res.redirect("/explore");
-    }
-
-    const sort = req.query.sort === "popular" ? "popular" : "latest";
-    const [matchingBlogs, allBlogs, bookmarkIds] = await Promise.all([
-      Blog.findByTopicSlug(slug),
-      Blog.find(PUBLISHED_FILTER).sort({ createdAt: -1 }),
-      req.user ? User.getBookmarkIds(req.user._id) : Promise.resolve([]),
-    ]);
-
-    const topicDirectory = extractTopicDirectory(allBlogs);
-    const matchedTopicEntry = topicDirectory.find((t) => t.slug === slug);
-    const topicLabel = matchedTopicEntry
-      ? matchedTopicEntry.label
-      : formatSlugLabel(slug);
-    const otherTopics = topicDirectory
-      .filter((t) => t.slug !== slug)
-      .slice(0, 12);
-
-    const decoratedBlogs = decorateStories(
-      matchingBlogs,
-      req.user ? req.user._id : null,
-      bookmarkIds
-    );
-    const orderedBlogs =
-      sort === "popular" ? sortByPopularity(decoratedBlogs) : decoratedBlogs;
-
-    return res.render("topic", {
-      user: req.user || null,
-      topicSlug: slug,
-      topicLabel,
-      blogs: orderedBlogs,
-      totalCount: orderedBlogs.length,
-      sort,
-      otherTopics,
-    });
-  } catch (err) {
-    return next(err);
-  }
-});
-
-app.get("/search", async (req, res, next) => {
-  try {
-    const query = normalizeSearchQuery(req.query.q);
-    const activeTopicSlug = slugifyTopic(
-      typeof req.query.topic === "string" ? req.query.topic : ""
-    );
-    res.locals.searchQuery = query;
-
-    const allBlogsForTopics = await Blog.find(PUBLISHED_FILTER).sort({
-      createdAt: -1,
-    });
-    const topicDirectory = extractTopicDirectory(allBlogsForTopics);
-    const activeTopicEntry = activeTopicSlug
-      ? topicDirectory.find((t) => t.slug === activeTopicSlug)
-      : null;
-    const activeTopicLabel = activeTopicEntry
-      ? activeTopicEntry.label
-      : activeTopicSlug
-        ? formatSlugLabel(activeTopicSlug)
-        : "";
-
-    const hasSearched = Boolean(query || activeTopicSlug);
-
-    if (!hasSearched) {
-      return res.render("search", {
-        user: req.user || null,
-        query: "",
-        activeTopicSlug: "",
-        activeTopicLabel: "",
-        topicDirectory,
-        blogs: [],
-        totalCount: 0,
-        currentPage: 1,
-        totalPages: 0,
-        hasSearched: false,
-      });
-    }
-
-    const requestedPage = parseInt(req.query.page, 10);
-    const currentPage =
-      Number.isFinite(requestedPage) && requestedPage > 0 ? requestedPage : 1;
-
-    const regex = query ? new RegExp(escapeRegExp(query), "i") : null;
-    const [matchingAuthorIds, bookmarkIds] = await Promise.all([
-      regex ? User.findIdsByNameRegex(regex) : Promise.resolve([]),
-      req.user ? User.getBookmarkIds(req.user._id) : Promise.resolve([]),
-    ]);
-
-    const { blogs: matchedBlogs, totalCount } = await Blog.search({
-      regex,
-      topicSlug: activeTopicSlug,
-      authorIds: matchingAuthorIds,
-      page: currentPage,
-      limit: SEARCH_PAGE_SIZE,
-    });
-
-    const totalPages = Math.ceil(totalCount / SEARCH_PAGE_SIZE);
-    if (totalPages > 0 && currentPage > totalPages) {
-      const params = new URLSearchParams();
-      if (query) params.set("q", query);
-      if (activeTopicSlug) params.set("topic", activeTopicSlug);
-      params.set("page", String(totalPages));
-      return res.redirect(`/search?${params.toString()}`);
-    }
-
-    const decoratedResults = decorateStories(
-      matchedBlogs,
-      req.user ? req.user._id : null,
-      bookmarkIds
-    );
-
-    return res.render("search", {
-      user: req.user || null,
-      query,
-      activeTopicSlug,
-      activeTopicLabel,
-      topicDirectory,
-      blogs: decoratedResults,
-      totalCount,
-      currentPage,
-      totalPages,
-      hasSearched: true,
-    });
-  } catch (err) {
-    return next(err);
-  }
-});
-
-app.use("/user", userRoute);
-app.use("/blog", blogRoute);
-
-app.use((req, res) => {
-  if (expectsJsonResponse(req)) {
-    return res.status(404).json({ error: "Not found" });
-  }
-  return res.status(404).send("Page not found");
-});
-
-app.use((err, req, res, next) => {
-  if (err && err.type === "entity.too.large") {
+  app.use((req, res) => {
     if (expectsJsonResponse(req)) {
-      return res.status(413).json({ error: "Request payload is too large." });
+      return res.status(404).json({ error: "Not found" });
     }
-    return res.status(413).send("Request payload is too large.");
-  }
+    return res.status(404).send("Page not found");
+  });
 
-  if (
-    err &&
-    (err.name === "MongooseError" ||
-      err.name === "MongoNetworkError" ||
-      (err.message && err.message.includes("buffering timed out")))
-  ) {
-    console.warn("[Everyday Philosophy] Database unavailable:", err.message);
-    if (expectsJsonResponse(req) || req.method !== "GET") {
+  app.use((err, req, res, next) => {
+    if (err && err.type === "entity.too.large") {
+      if (expectsJsonResponse(req)) {
+        return res.status(413).json({ error: "Request payload is too large." });
+      }
+      return res.status(413).send("Request payload is too large.");
+    }
+
+    if (
+      err &&
+      (err.name === "MongooseError" ||
+        err.name === "MongoNetworkError" ||
+        (err.message && err.message.includes("buffering timed out")))
+    ) {
+      console.warn("[Everyday Philosophy] Database unavailable:", err.message);
+      if (expectsJsonResponse(req) || req.method !== "GET") {
+        return res
+          .status(503)
+          .json({ error: "Service temporarily unavailable." });
+      }
       return res
         .status(503)
-        .json({ error: "Service temporarily unavailable." });
+        .send("Service is temporarily unavailable. Please try again shortly.");
     }
-    return res.status(503).render("home", {
-      user: req.user || null,
-      heroPlates: HERO_PLATES,
-      totalStories: 0,
-      error: "Service is temporarily unavailable. Please try again shortly.",
-    });
-  }
 
-  if (IS_PRODUCTION) {
-    console.error("[Everyday Philosophy] Unhandled error:", err && err.message ? err.message : err);
-  } else {
-    console.error(err);
-  }
+    if (IS_PRODUCTION) {
+      console.error(
+        "[Everyday Philosophy] Unhandled error:",
+        err && err.message ? err.message : err
+      );
+    } else {
+      console.error(err);
+    }
 
-  if (expectsJsonResponse(req)) {
-    return res.status(500).json({ error: "Internal Server Error" });
-  }
-  return res.status(500).send("Internal Server Error");
+    if (expectsJsonResponse(req)) {
+      return res.status(500).json({ error: "Internal Server Error" });
+    }
+    return res.status(500).send("Internal Server Error");
+  });
+
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(`Server Started at PORT:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error("Failed to start server:", err);
+  process.exit(1);
 });
-
-app.listen(PORT, "0.0.0.0", () =>
-  console.log(`Server Started at PORT:${PORT}`)
-);

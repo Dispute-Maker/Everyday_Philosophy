@@ -6,6 +6,9 @@ const memoryStore = {
   users: [],
   blogs: [],
   comments: [],
+  votes: [],
+  reports: [],
+  mediaAssets: [],
 };
 
 function isDbConnected() {

@@ -1,0 +1,255 @@
+const mongoose = require("mongoose");
+const { model, Schema } = mongoose;
+const { memoryStore, isDbConnected, generateId } = require("../services/memoryStore");
+
+const voteSchema = new Schema(
+  {
+    userId: {
+      type: Schema.Types.ObjectId,
+      ref: "user",
+      required: true,
+    },
+    blogId: {
+      type: Schema.Types.ObjectId,
+      ref: "blog",
+      required: true,
+    },
+    value: {
+      type: Number,
+      enum: [1, -1],
+      required: true,
+    },
+  },
+  { timestamps: true }
+);
+
+voteSchema.index({ userId: 1, blogId: 1 }, { unique: true });
+voteSchema.index({ blogId: 1 });
+
+const MongooseVote = model("vote", voteSchema);
+
+function computeSummaryFromList(votes, blogId, currentUserId) {
+  const targetId = String(blogId);
+  const viewerId = currentUserId ? String(currentUserId) : null;
+  let upvotes = 0;
+  let downvotes = 0;
+  let userVote = 0;
+
+  for (const v of votes) {
+    if (String(v.blogId) !== targetId) continue;
+    if (v.value === 1) upvotes += 1;
+    else if (v.value === -1) downvotes += 1;
+    if (viewerId && String(v.userId) === viewerId) {
+      userVote = v.value;
+    }
+  }
+
+  return {
+    upvotes,
+    downvotes,
+    score: upvotes - downvotes,
+    userVote,
+  };
+}
+
+const Vote = {
+  async setVote({ userId, blogId, direction }) {
+    if (!userId || !blogId) return null;
+    const targetUserId = String(userId);
+    const targetBlogId = String(blogId);
+
+    const desiredValue =
+      direction === "up" ? 1 : direction === "down" ? -1 : 0;
+
+    if (isDbConnected()) {
+      if (
+        !mongoose.isValidObjectId(targetUserId) ||
+        !mongoose.isValidObjectId(targetBlogId)
+      ) {
+        return null;
+      }
+
+      const existing = await MongooseVote.findOne({
+        userId: targetUserId,
+        blogId: targetBlogId,
+      }).lean();
+
+      if (desiredValue === 0 || (existing && existing.value === desiredValue)) {
+        if (existing) {
+          await MongooseVote.deleteOne({ _id: existing._id });
+        }
+      } else {
+        await MongooseVote.findOneAndUpdate(
+          { userId: targetUserId, blogId: targetBlogId },
+          { $set: { value: desiredValue } },
+          { upsert: true, new: true }
+        );
+      }
+
+      return this.getSummaryForBlog(targetBlogId, targetUserId);
+    }
+
+    const idx = memoryStore.votes.findIndex(
+      (v) =>
+        String(v.userId) === targetUserId && String(v.blogId) === targetBlogId
+    );
+    const existing = idx !== -1 ? memoryStore.votes[idx] : null;
+
+    if (desiredValue === 0 || (existing && existing.value === desiredValue)) {
+      if (idx !== -1) {
+        memoryStore.votes.splice(idx, 1);
+      }
+    } else if (existing) {
+      existing.value = desiredValue;
+      existing.updatedAt = new Date();
+    } else {
+      memoryStore.votes.push({
+        _id: generateId(),
+        userId: targetUserId,
+        blogId: targetBlogId,
+        value: desiredValue,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+    }
+
+    return computeSummaryFromList(
+      memoryStore.votes,
+      targetBlogId,
+      targetUserId
+    );
+  },
+
+  async getSummaryForBlog(blogId, currentUserId = null) {
+    if (!blogId) return { upvotes: 0, downvotes: 0, score: 0, userVote: 0 };
+    const targetBlogId = String(blogId);
+
+    if (isDbConnected()) {
+      if (!mongoose.isValidObjectId(targetBlogId)) {
+        return { upvotes: 0, downvotes: 0, score: 0, userVote: 0 };
+      }
+      const docs = await MongooseVote.find(
+        { blogId: targetBlogId },
+        "userId blogId value"
+      ).lean();
+      return computeSummaryFromList(docs, targetBlogId, currentUserId);
+    }
+
+    return computeSummaryFromList(memoryStore.votes, targetBlogId, currentUserId);
+  },
+
+  async getSummaryMapForBlogs(blogIds, currentUserId = null) {
+    const result = new Map();
+    if (!Array.isArray(blogIds) || blogIds.length === 0) return result;
+    const normalizedIds = blogIds.map((id) => String(id));
+    for (const id of normalizedIds) {
+      result.set(id, { upvotes: 0, downvotes: 0, score: 0, userVote: 0 });
+    }
+
+    const viewerId = currentUserId ? String(currentUserId) : null;
+    let voteDocs = [];
+
+    if (isDbConnected()) {
+      const validIds = normalizedIds.filter((id) =>
+        mongoose.isValidObjectId(id)
+      );
+      if (validIds.length === 0) return result;
+      voteDocs = await MongooseVote.find(
+        { blogId: { $in: validIds } },
+        "userId blogId value"
+      ).lean();
+    } else {
+      const idSet = new Set(normalizedIds);
+      voteDocs = memoryStore.votes.filter((v) => idSet.has(String(v.blogId)));
+    }
+
+    for (const v of voteDocs) {
+      const bId = String(v.blogId);
+      const entry = result.get(bId);
+      if (!entry) continue;
+      if (v.value === 1) entry.upvotes += 1;
+      else if (v.value === -1) entry.downvotes += 1;
+      if (viewerId && String(v.userId) === viewerId) {
+        entry.userVote = v.value;
+      }
+      entry.score = entry.upvotes - entry.downvotes;
+    }
+
+    return result;
+  },
+
+  async deleteByBlogId(blogId) {
+    if (!blogId) return;
+    const target = String(blogId);
+    if (isDbConnected()) {
+      if (!mongoose.isValidObjectId(target)) return;
+      await MongooseVote.deleteMany({ blogId: target });
+      return;
+    }
+    for (let i = memoryStore.votes.length - 1; i >= 0; i -= 1) {
+      if (String(memoryStore.votes[i].blogId) === target) {
+        memoryStore.votes.splice(i, 1);
+      }
+    }
+  },
+
+  async migrateLegacyLikesToVotes(blogs) {
+    if (!Array.isArray(blogs) || blogs.length === 0) {
+      return { migrated: 0 };
+    }
+    let migrated = 0;
+
+    if (isDbConnected()) {
+      const ops = [];
+      for (const blog of blogs) {
+        if (!blog || !blog._id || !Array.isArray(blog.likes)) continue;
+        const authorId = blog.createdBy ? String(blog.createdBy._id || blog.createdBy) : "";
+        for (const likerId of blog.likes) {
+          const uId = String(likerId);
+          if (!uId || (authorId && uId === authorId)) continue;
+          if (!mongoose.isValidObjectId(uId) || !mongoose.isValidObjectId(blog._id)) {
+            continue;
+          }
+          ops.push({
+            updateOne: {
+              filter: { userId: uId, blogId: blog._id },
+              update: { $setOnInsert: { userId: uId, blogId: blog._id, value: 1 } },
+              upsert: true,
+            },
+          });
+        }
+      }
+      if (ops.length > 0) {
+        const bulkRes = await MongooseVote.bulkWrite(ops, { ordered: false });
+        migrated = bulkRes && typeof bulkRes.upsertedCount === "number" ? bulkRes.upsertedCount : 0;
+      }
+      return { migrated };
+    }
+
+    for (const blog of blogs) {
+      if (!blog || !blog._id || !Array.isArray(blog.likes)) continue;
+      const authorId = blog.createdBy ? String(blog.createdBy._id || blog.createdBy) : "";
+      for (const likerId of blog.likes) {
+        const uId = String(likerId);
+        if (!uId || (authorId && uId === authorId)) continue;
+        const exists = memoryStore.votes.some(
+          (v) => String(v.userId) === uId && String(v.blogId) === String(blog._id)
+        );
+        if (!exists) {
+          memoryStore.votes.push({
+            _id: generateId(),
+            userId: uId,
+            blogId: String(blog._id),
+            value: 1,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          });
+          migrated += 1;
+        }
+      }
+    }
+    return { migrated };
+  },
+};
+
+module.exports = Vote;

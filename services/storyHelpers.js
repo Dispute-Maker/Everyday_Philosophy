@@ -2,6 +2,49 @@ const MAX_TOPIC_LENGTH = 40;
 const MAX_TAG_LENGTH = 30;
 const MAX_TAGS_PER_STORY = 5;
 
+const CANONICAL_THEMES = [
+  {
+    slug: "everyday-life",
+    label: "Everyday Life",
+    description: "Ordinary routines, attention, and the texture of daily hours.",
+  },
+  {
+    slug: "choices-freedom",
+    label: "Choices & Freedom",
+    description: "Decisions, hesitation, responsibility, and crossroads.",
+  },
+  {
+    slug: "relationships-people",
+    label: "Relationships & People",
+    description: "Friendship, listening, solitude, and understanding one another.",
+  },
+  {
+    slug: "happiness-emotions",
+    label: "Happiness & Emotions",
+    description: "Contentment, sorrow, patience, stillness, and inner weather.",
+  },
+  {
+    slug: "identity-self",
+    label: "Identity & Self",
+    description: "Who we are in solitude, memory, change, and integrity.",
+  },
+  {
+    slug: "purpose-growth",
+    label: "Purpose & Growth",
+    description: "Meaning, craft, commitment, and honoring the next mile.",
+  },
+  {
+    slug: "observations",
+    label: "Observations",
+    description: "Quiet social notes, shared spaces, and modern habits.",
+  },
+  {
+    slug: "open-questions",
+    label: "Open Questions",
+    description: "Unfinished inquiries meant to be lived with patiently.",
+  },
+];
+
 function escapeRegExp(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -137,24 +180,59 @@ function isSameOriginMutation(req) {
 }
 
 function expectsJsonResponse(req) {
-  const accept = req.headers.accept || "";
+  if (req && typeof req.path === "string" && req.path.startsWith("/api")) {
+    return true;
+  }
+  if (req && typeof req.originalUrl === "string" && req.originalUrl.startsWith("/api")) {
+    return true;
+  }
+  const accept = (req && req.headers && req.headers.accept) || "";
   return (
-    req.xhr ||
-    req.headers["x-requested-with"] === "XMLHttpRequest" ||
+    Boolean(req && req.xhr) ||
+    Boolean(req && req.headers && req.headers["x-requested-with"] === "XMLHttpRequest") ||
     (accept.includes("application/json") && !accept.includes("text/html"))
   );
 }
 
-function decorateStory(blog, currentUserId, bookmarkedIdSet) {
+function decorateStory(
+  blog,
+  currentUserId,
+  bookmarkedIdSet,
+  voteSummaryMap = null,
+  commentCountMap = null
+) {
   if (!blog) return null;
   const plain = typeof blog.toObject === "function" ? blog.toObject() : { ...blog };
-  const rawLikes = Array.isArray(plain.likes) ? plain.likes : [];
-  const uniqueLikerIds = new Set(rawLikes.map((id) => String(id)));
-  const likeCount = uniqueLikerIds.size;
-  const isLiked = currentUserId ? uniqueLikerIds.has(String(currentUserId)) : false;
+  const blogId = String(plain._id);
+
+  // Vote summary prefers normalized Vote collection, falling back to legacy likes only if no map passed
+  let upvotes = 0;
+  let downvotes = 0;
+  let score = 0;
+  let userVote = 0;
+
+  if (voteSummaryMap instanceof Map && voteSummaryMap.has(blogId)) {
+    const summary = voteSummaryMap.get(blogId);
+    upvotes = Number(summary.upvotes) || 0;
+    downvotes = Number(summary.downvotes) || 0;
+    score = Number(summary.score) || 0;
+    userVote = Number(summary.userVote) || 0;
+  } else {
+    const rawLikes = Array.isArray(plain.likes) ? plain.likes : [];
+    const uniqueLikerIds = new Set(rawLikes.map((id) => String(id)));
+    upvotes = uniqueLikerIds.size;
+    score = upvotes;
+    userVote = currentUserId && uniqueLikerIds.has(String(currentUserId)) ? 1 : 0;
+  }
+
+  const commentCount =
+    commentCountMap instanceof Map && commentCountMap.has(blogId)
+      ? Number(commentCountMap.get(blogId)) || 0
+      : 0;
+
   const isBookmarked =
     bookmarkedIdSet instanceof Set
-      ? bookmarkedIdSet.has(String(plain._id))
+      ? bookmarkedIdSet.has(blogId)
       : false;
 
   const topic = normalizeTopic(plain.topic);
@@ -188,7 +266,6 @@ function decorateStory(blog, currentUserId, bookmarkedIdSet) {
     };
   }
 
-  // Omit raw liker user IDs from template data
   delete plain.likes;
 
   const status = plain.status === "draft" ? "draft" : "published";
@@ -204,33 +281,123 @@ function decorateStory(blog, currentUserId, bookmarkedIdSet) {
     excerpt,
     coverImageAlt,
     isEditorial,
-    likeCount,
-    isLiked,
+    upvotes,
+    downvotes,
+    score,
+    userVote,
+    commentCount,
+    likeCount: upvotes,
+    isLiked: userVote === 1,
     isBookmarked,
   };
 }
 
-function decorateStories(blogs, currentUserId, bookmarkedIds) {
+function decorateStories(
+  blogs,
+  currentUserId,
+  bookmarkedIds,
+  voteSummaryMap = null,
+  commentCountMap = null
+) {
   if (!Array.isArray(blogs)) return [];
   const bookmarkedIdSet = new Set(
     Array.isArray(bookmarkedIds) ? bookmarkedIds.map((id) => String(id)) : []
   );
   return blogs
-    .map((blog) => decorateStory(blog, currentUserId, bookmarkedIdSet))
+    .map((blog) =>
+      decorateStory(blog, currentUserId, bookmarkedIdSet, voteSummaryMap, commentCountMap)
+    )
     .filter(Boolean);
+}
+
+function sortByNewest(stories) {
+  return [...stories].sort(
+    (a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)
+  );
 }
 
 function sortByPopularity(stories) {
   return [...stories].sort((a, b) => {
-    const diff = (b.likeCount || 0) - (a.likeCount || 0);
-    if (diff !== 0) return diff;
+    const aEngagement =
+      (Number(a.upvotes) || 0) * 1.2 +
+      (Number(a.commentCount) || 0) * 1.6 +
+      Math.max(0, Number(a.score) || 0) * 0.5;
+    const bEngagement =
+      (Number(b.upvotes) || 0) * 1.2 +
+      (Number(b.commentCount) || 0) * 1.6 +
+      Math.max(0, Number(b.score) || 0) * 0.5;
+    if (bEngagement !== aEngagement) return bEngagement - aEngagement;
     return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
   });
+}
+
+function sortTopStories(stories) {
+  return [...stories].sort((a, b) => {
+    const scoreDiff = (Number(b.score) || 0) - (Number(a.score) || 0);
+    if (scoreDiff !== 0) return scoreDiff;
+    const upDiff = (Number(b.upvotes) || 0) - (Number(a.upvotes) || 0);
+    if (upDiff !== 0) return upDiff;
+    return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
+  });
+}
+
+function sortRecommendedStories(stories) {
+  const now = Date.now();
+  const scored = stories.map((story) => {
+    const createdMs = new Date(story.createdAt || now).getTime();
+    const ageDays = Math.max(0, (now - createdMs) / (24 * 60 * 60 * 1000));
+    const recencyBoost = 2.4 / (1 + ageDays / 12);
+    const netScore = Number(story.score) || 0;
+    const voteSignal =
+      netScore >= 0 ? Math.log1p(netScore) * 1.45 : -Math.log1p(Math.abs(netScore)) * 1.3;
+    const discussionSignal = Math.log1p(Number(story.commentCount) || 0) * 0.95;
+    const communityLift = story.isEditorial ? 0 : 0.45;
+    return {
+      story,
+      rank: recencyBoost + voteSignal + discussionSignal + communityLift,
+    };
+  });
+
+  scored.sort((a, b) => {
+    if (Math.abs(b.rank - a.rank) > 0.0001) return b.rank - a.rank;
+    return new Date(b.story.createdAt || 0) - new Date(a.story.createdAt || 0);
+  });
+
+  // Gentle theme diversity pass so consecutive recommended stories span distinct reflections
+  const remaining = [...scored];
+  const arranged = [];
+  let lastTopicSlug = "";
+
+  while (remaining.length > 0) {
+    let pickIndex = remaining.findIndex(
+      (entry) =>
+        entry.story.topicSlug && entry.story.topicSlug !== lastTopicSlug
+    );
+    if (pickIndex === -1 || pickIndex > 3) {
+      pickIndex = 0;
+    }
+    const [chosen] = remaining.splice(pickIndex, 1);
+    arranged.push(chosen.story);
+    lastTopicSlug = chosen.story.topicSlug || "";
+  }
+
+  return arranged;
 }
 
 function extractTopicDirectory(stories) {
   if (!Array.isArray(stories)) return [];
   const entries = new Map();
+
+  for (const canonical of CANONICAL_THEMES) {
+    entries.set(canonical.slug, {
+      slug: canonical.slug,
+      label: canonical.label,
+      description: canonical.description,
+      storyIds: new Set(),
+      primaryCount: 0,
+      isCanonical: true,
+    });
+  }
 
   for (const story of stories) {
     if (!story) continue;
@@ -244,11 +411,13 @@ function extractTopicDirectory(stories) {
         entry = {
           slug: topicSlug,
           label: topicLabel,
+          description: "",
           storyIds: new Set(),
           primaryCount: 0,
+          isCanonical: false,
         };
         entries.set(topicSlug, entry);
-      } else if (entry.primaryCount === 0) {
+      } else if (entry.primaryCount === 0 && !entry.isCanonical) {
         entry.label = topicLabel;
       }
       entry.storyIds.add(storyId);
@@ -270,8 +439,10 @@ function extractTopicDirectory(stories) {
         entry = {
           slug,
           label,
+          description: "",
           storyIds: new Set(),
           primaryCount: 0,
+          isCanonical: false,
         };
         entries.set(slug, entry);
       }
@@ -280,13 +451,17 @@ function extractTopicDirectory(stories) {
   }
 
   return Array.from(entries.values())
+    .filter((entry) => entry.storyIds.size > 0 || entry.isCanonical)
     .map((entry) => ({
       slug: entry.slug,
       label: entry.label,
+      description: entry.description,
       count: entry.storyIds.size,
       primaryCount: entry.primaryCount,
+      isCanonical: entry.isCanonical,
     }))
     .sort((a, b) => {
+      if (a.isCanonical !== b.isCanonical) return a.isCanonical ? -1 : 1;
       if (b.count !== a.count) return b.count - a.count;
       if (b.primaryCount !== a.primaryCount) return b.primaryCount - a.primaryCount;
       return a.label.localeCompare(b.label);
@@ -302,7 +477,7 @@ function extractAuthorDirectory(stories, limit = 6) {
     if (!author || author._bsontype === "ObjectId" || !author._id) continue;
     const authorId = String(author._id);
     const storyDate = new Date(story.createdAt || 0).getTime();
-    const likes = Number(story.likeCount) || 0;
+    const score = Number(story.score) || 0;
 
     let entry = authors.get(authorId);
     if (!entry) {
@@ -312,13 +487,13 @@ function extractAuthorDirectory(stories, limit = 6) {
         profileImageURL: author.profileImageURL || "/images/default.png",
         isEditorialAccount: Boolean(author.isEditorialAccount),
         storyCount: 0,
-        totalLikes: 0,
+        totalScore: 0,
         latestStoryAt: 0,
       };
       authors.set(authorId, entry);
     }
     entry.storyCount += 1;
-    entry.totalLikes += likes;
+    entry.totalScore += score;
     if (storyDate > entry.latestStoryAt) {
       entry.latestStoryAt = storyDate;
     }
@@ -326,12 +501,11 @@ function extractAuthorDirectory(stories, limit = 6) {
 
   return Array.from(authors.values())
     .sort((a, b) => {
-      // Surface independent community authors ahead of the editorial desk
       if (a.isEditorialAccount !== b.isEditorialAccount) {
         return a.isEditorialAccount ? 1 : -1;
       }
       if (b.storyCount !== a.storyCount) return b.storyCount - a.storyCount;
-      if (b.totalLikes !== a.totalLikes) return b.totalLikes - a.totalLikes;
+      if (b.totalScore !== a.totalScore) return b.totalScore - a.totalScore;
       return b.latestStoryAt - a.latestStoryAt;
     })
     .slice(0, limit);
@@ -354,24 +528,24 @@ function findRelatedStories(currentStory, candidateStories, limit = 3) {
   const scored = [];
   for (const candidate of candidateStories) {
     if (!candidate || String(candidate._id || "") === currentId) continue;
-    let score = 0;
+    let rankScore = 0;
     const candTopicSlug = candidate.topicSlug || slugifyTopic(candidate.topic || "");
     const candTagSlugs = (Array.isArray(candidate.tags) ? candidate.tags : [])
       .map((t) => (typeof t === "string" ? slugifyTopic(t) : t && t.slug))
       .filter(Boolean);
 
     if (currentTopicSlug && candTopicSlug && currentTopicSlug === candTopicSlug) {
-      score += 5;
+      rankScore += 5;
     }
     if (currentTopicSlug && candTagSlugs.includes(currentTopicSlug)) {
-      score += 3;
+      rankScore += 3;
     }
     if (candTopicSlug && currentTagSlugs.has(candTopicSlug)) {
-      score += 3;
+      rankScore += 3;
     }
     for (const tagSlug of candTagSlugs) {
       if (currentTagSlugs.has(tagSlug)) {
-        score += 3;
+        rankScore += 3;
       }
     }
     const candAuthorId =
@@ -379,20 +553,20 @@ function findRelatedStories(currentStory, candidateStories, limit = 3) {
         ? String(candidate.createdBy._id)
         : "";
     if (currentAuthorId && candAuthorId && currentAuthorId === candAuthorId) {
-      score += 2;
+      rankScore += 2;
     }
-    if ((candidate.likeCount || 0) > 0) {
-      score += 0.5;
+    if ((candidate.score || 0) > 0) {
+      rankScore += 0.5;
     }
 
-    scored.push({ story: candidate, score });
+    scored.push({ story: candidate, rankScore });
   }
 
   return scored
     .sort((a, b) => {
-      if (b.score !== a.score) return b.score - a.score;
-      const likeDiff = (b.story.likeCount || 0) - (a.story.likeCount || 0);
-      if (likeDiff !== 0) return likeDiff;
+      if (b.rankScore !== a.rankScore) return b.rankScore - a.rankScore;
+      const scoreDiff = (b.story.score || 0) - (a.story.score || 0);
+      if (scoreDiff !== 0) return scoreDiff;
       return new Date(b.story.createdAt || 0) - new Date(a.story.createdAt || 0);
     })
     .slice(0, limit)
@@ -447,6 +621,7 @@ module.exports = {
   MAX_TOPIC_LENGTH,
   MAX_TAG_LENGTH,
   MAX_TAGS_PER_STORY,
+  CANONICAL_THEMES,
   escapeRegExp,
   normalizeSearchQuery,
   slugifyTopic,
@@ -459,7 +634,10 @@ module.exports = {
   expectsJsonResponse,
   decorateStory,
   decorateStories,
+  sortByNewest,
   sortByPopularity,
+  sortTopStories,
+  sortRecommendedStories,
   extractTopicDirectory,
   extractAuthorDirectory,
   findRelatedStories,

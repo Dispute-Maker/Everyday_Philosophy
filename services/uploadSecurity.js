@@ -2,6 +2,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const multer = require("multer");
+const MediaAsset = require("../models/mediaAsset");
 
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024; // 8 MB
 const UPLOADS_DIR = path.resolve("./public/uploads");
@@ -32,8 +33,25 @@ function cleanupUploadedFile(file) {
       fs.unlinkSync(file.path);
     }
   } catch (err) {
-    console.warn("[Blogify] Unable to remove temporary upload:", err.message);
+    console.warn("[Everyday Philosophy] Unable to remove temporary upload:", err.message);
   }
+}
+
+async function persistUploadedImage(file, userId = null) {
+  if (!file || typeof file.path !== "string" || !file.filename) return null;
+  const verification = verifyUploadedImageFile(file);
+  if (!verification.valid) {
+    return null;
+  }
+  const buffer = fs.readFileSync(file.path);
+  await MediaAsset.saveAsset({
+    filename: file.filename,
+    mimeType: verification.detectedMime,
+    size: buffer.length,
+    data: buffer,
+    createdBy: userId,
+  });
+  return `/uploads/${file.filename}`;
 }
 
 function cleanupUploadedUrl(publicUrl) {
@@ -42,6 +60,9 @@ function cleanupUploadedUrl(publicUrl) {
   }
   const fileName = path.basename(publicUrl);
   if (!fileName || fileName === ".gitkeep") return;
+  MediaAsset.deleteByFilename(fileName).catch((err) => {
+    console.warn("[Everyday Philosophy] Unable to delete media asset:", err.message);
+  });
   const candidatePath = path.resolve(UPLOADS_DIR, fileName);
   if (!isConfinedToUploadsDir(candidatePath)) return;
   try {
@@ -49,7 +70,7 @@ function cleanupUploadedUrl(publicUrl) {
       fs.unlinkSync(candidatePath);
     }
   } catch (err) {
-    console.warn("[Blogify] Unable to clean up previous upload:", err.message);
+    console.warn("[Everyday Philosophy] Unable to clean up previous upload:", err.message);
   }
 }
 
@@ -190,6 +211,8 @@ function createImageUploadMiddleware(fieldName, label) {
         if (!verification.valid) {
           req.file = null;
           req.uploadError = verification.error;
+        } else {
+          req.file.detectedMime = verification.detectedMime;
         }
       }
 
@@ -204,6 +227,7 @@ module.exports = {
   createImageUploadMiddleware,
   cleanupUploadedFile,
   cleanupUploadedUrl,
+  persistUploadedImage,
   verifyUploadedImageFile,
   detectImageSignature,
 };

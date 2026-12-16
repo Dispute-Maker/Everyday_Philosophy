@@ -6,9 +6,10 @@ const {
   expectsJsonResponse,
   sanitizeRelativeNextUrl,
 } = require("../services/storyHelpers");
+const User = require("../models/user");
 
 function checkForAuthenticationCookie(cookieName) {
-  return (req, res, next) => {
+  return async (req, res, next) => {
     const tokenCookieValue = req.cookies && req.cookies[cookieName];
 
     if (!tokenCookieValue) {
@@ -17,7 +18,26 @@ function checkForAuthenticationCookie(cookieName) {
 
     try {
       const userPayload = validateToken(tokenCookieValue);
-      req.user = userPayload;
+      // Hydrate latest role & name cleanly without trusting stale role claims if DB user updated
+      const dbUser = await User.findById(
+        userPayload._id,
+        "fullName email profileImageURL role bio createdAt"
+      );
+      if (dbUser) {
+        const plain =
+          typeof dbUser.toObject === "function" ? dbUser.toObject() : { ...dbUser };
+        req.user = {
+          _id: String(plain._id),
+          fullName: plain.fullName,
+          email: plain.email,
+          profileImageURL: plain.profileImageURL || "/images/default.png",
+          role: plain.role || "USER",
+          bio: typeof plain.bio === "string" ? plain.bio : "",
+          createdAt: plain.createdAt || null,
+        };
+      } else {
+        req.user = userPayload;
+      }
     } catch {
       res.clearCookie(cookieName, getClearCookieOptions(req));
     }
@@ -44,7 +64,20 @@ function requireAuthentication(req, res, next) {
   return res.redirect(redirectTo);
 }
 
+function requireAdmin(req, res, next) {
+  if (!req.user) {
+    return res.status(401).json({ error: "Authentication required." });
+  }
+  if (req.user.role !== "ADMIN") {
+    return res.status(403).json({
+      error: "Forbidden: Moderator or administrator access is required.",
+    });
+  }
+  return next();
+}
+
 module.exports = {
   checkForAuthenticationCookie,
   requireAuthentication,
+  requireAdmin,
 };

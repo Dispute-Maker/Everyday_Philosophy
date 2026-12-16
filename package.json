@@ -3,23 +3,32 @@
   "version": "1.0.0",
   "main": "app.js",
   "scripts": {
-    "dev": "nodemon --ignore public/uploads app.js",
+    "dev": "nodemon --ignore public/uploads --ignore dist --ignore src app.js",
     "start": "node app.js",
     "seed": "node scripts/seed.js",
-    "build": "node --check app.js",
-    "lint": "node --check app.js && node --check routes/blog.js && node --check routes/user.js && node --check models/blog.js && node --check models/comment.js && node --check models/user.js && node --check middleware/authentication.js && node --check services/authentication.js && node --check services/memoryStore.js && node --check services/storyHelpers.js && node --check services/uploadSecurity.js && node --check services/rateLimiter.js && node --check services/seedEditorialContent.js && node --check data/starterStories.js && node --check data/everydayPhilosophy.js && node --check scripts/seed.js"
+    "build": "tsc --noEmit && vite build && node --check app.js",
+    "lint": "tsc --noEmit && node --check app.js && node --check routes/api.js && node --check routes/blog.js && node --check routes/user.js && node --check models/blog.js && node --check models/comment.js && node --check models/user.js && node --check models/vote.js && node --check models/report.js && node --check models/mediaAsset.js && node --check middleware/authentication.js && node --check services/authentication.js && node --check services/memoryStore.js && node --check services/storyHelpers.js && node --check services/uploadSecurity.js && node --check services/rateLimiter.js && node --check services/seedEditorialContent.js && node --check data/starterStories.js && node --check data/everydayPhilosophy.js && node --check scripts/seed.js"
   },
   "author": "",
   "license": "ISC",
   "description": "",
   "dependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
     "cookie-parser": "^1.4.7",
     "dotenv": "^18.0.8",
     "ejs": "^7.0.1",
     "express": "^5.3.0",
     "jsonwebtoken": "^9.0.3",
+    "lucide-react": "^1.93.0",
     "mongoose": "^9.11.1",
-    "multer": "^2.4.0"
+    "multer": "^2.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.7",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4"
   },
   "devDependencies": {
     "nodemon": "^3.1.14"
