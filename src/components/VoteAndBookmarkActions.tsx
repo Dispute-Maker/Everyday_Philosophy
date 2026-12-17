@@ -1,6 +1,10 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowBigDown, ArrowBigUp, Bookmark } from "lucide-react";
+import {
+  SmoothBookmarkIcon,
+  SmoothDownvoteIcon,
+  SmoothUpvoteIcon,
+} from "./SmoothIcons";
 import { api, ApiError } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import type { PostSummary } from "../types";
@@ -135,7 +139,10 @@ export function VoteAndBookmarkActions({
             disabled={busy || isOwnPost}
             onClick={() => handleVote("up")}
           >
-            <ArrowBigUp size={variant === "article" ? 18 : 16} />
+            <SmoothUpvoteIcon
+              size={variant === "article" ? 18 : 16}
+              filled={story.userVote === 1}
+            />
           </button>
 
           <span
@@ -167,7 +174,10 @@ export function VoteAndBookmarkActions({
             disabled={busy || isOwnPost}
             onClick={() => handleVote("down")}
           >
-            <ArrowBigDown size={variant === "article" ? 18 : 16} />
+            <SmoothDownvoteIcon
+              size={variant === "article" ? 18 : 16}
+              filled={story.userVote === -1}
+            />
           </button>
         </div>
 
@@ -184,10 +194,10 @@ export function VoteAndBookmarkActions({
             disabled={busy}
             onClick={handleBookmark}
           >
-            <Bookmark
+            <SmoothBookmarkIcon
               className="story-action-btn__icon"
               size={16}
-              fill={story.isBookmarked ? "currentColor" : "none"}
+              filled={Boolean(story.isBookmarked)}
             />
             {variant === "article" && (
               <span className="story-action-btn__label">
@@ -202,7 +212,7 @@ export function VoteAndBookmarkActions({
             aria-label="Sign in to save writing"
             title="Sign in to save"
           >
-            <Bookmark className="story-action-btn__icon" size={16} />
+            <SmoothBookmarkIcon className="story-action-btn__icon" size={16} />
             {variant === "article" && (
               <span className="story-action-btn__label">Save</span>
             )}

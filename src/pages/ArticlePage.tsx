@@ -1,10 +1,11 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { Flag, Share2 } from "lucide-react";
+import { Flag } from "lucide-react";
 import { api, ApiError } from "../api/client";
 import { CommentThread } from "../components/CommentThread";
 import { FeedEntryCard } from "../components/FeedEntryCard";
 import { ReportModal } from "../components/Modals";
+import { SmoothCommentIcon, SmoothShareIcon } from "../components/SmoothIcons";
 import { VoteAndBookmarkActions } from "../components/VoteAndBookmarkActions";
 import { useAuth } from "../context/AuthContext";
 import type { CommentItem, PostSummary } from "../types";
@@ -138,7 +139,6 @@ export function ArticlePage() {
   const authorId = post.createdBy?._id ? String(post.createdBy._id) : null;
   const authorName = getPostAuthorDisplayName(post);
   const authorAvatar = post.createdBy?.profileImageURL || "/images/default.png";
-  const authorBio = post.createdBy?.bio?.trim() || "";
   const isDraft = Boolean(post.isDraft);
   const isEditorial = Boolean(
     post.isEditorial || post.createdBy?.isEditorialAccount
@@ -306,16 +306,20 @@ export function ArticlePage() {
                         variant="article"
                         onStoryUpdated={updateLocalPost}
                       />
-                      <a className="editorial-link--muted" href="#comments">
-                        {commentCount}{" "}
-                        {commentCount === 1 ? "comment" : "comments"}
+                      <a
+                        className="ep-feed-action-link ep-feed-action-link--capsule"
+                        href="#comments"
+                        aria-label={`${commentCount} ${commentCount === 1 ? "comment" : "comments"}`}
+                      >
+                        <SmoothCommentIcon size={16} />
+                        <span>{commentCount}</span>
                       </a>
                       <button
                         type="button"
-                        className="ep-comment-action"
+                        className="ep-feed-action-link ep-feed-action-link--capsule"
                         onClick={() => void handleShareArticle(post)}
                       >
-                        <Share2 size={14} aria-hidden="true" />
+                        <SmoothShareIcon size={16} />
                         <span>Share</span>
                       </button>
                       {shareFeedback && (
@@ -423,15 +427,20 @@ export function ArticlePage() {
                   onStoryUpdated={updateLocalPost}
                 />
                 <div className="ep-feed-entry__actions">
-                  <a className="editorial-link--muted" href="#comments">
-                    {commentCount} {commentCount === 1 ? "comment" : "comments"}
+                  <a
+                    className="ep-feed-action-link ep-feed-action-link--capsule"
+                    href="#comments"
+                    aria-label={`${commentCount} ${commentCount === 1 ? "comment" : "comments"}`}
+                  >
+                    <SmoothCommentIcon size={17} />
+                    <span>{commentCount}</span>
                   </a>
                   <button
                     type="button"
-                    className="ep-feed-action-link"
+                    className="ep-feed-action-link ep-feed-action-link--capsule"
                     onClick={() => void handleShareArticle(post)}
                   >
-                    <Share2 size={15} aria-hidden="true" />
+                    <SmoothShareIcon size={17} />
                     <span>Share</span>
                   </button>
                   {shareFeedback && (
@@ -442,44 +451,6 @@ export function ArticlePage() {
                 </div>
               </div>
             )}
-
-            <footer className="article-endnote">
-              <div className="article-author">
-                <img
-                  className="article-author__avatar"
-                  src={authorAvatar}
-                  alt={authorName}
-                  width={44}
-                  height={44}
-                  referrerPolicy="no-referrer"
-                />
-                <div className="article-author__info">
-                  <span className="article-endnote__label">
-                    {isEditorial ? "Published by" : "Written by"}
-                  </span>
-                  {authorId ? (
-                    <Link
-                      className="article-author__name author-byline__link"
-                      to={`/user/profile/${authorId}`}
-                    >
-                      {authorName}
-                    </Link>
-                  ) : (
-                    <span className="article-author__name">{authorName}</span>
-                  )}
-                  {authorBio && (
-                    <p className="author-bio author-bio--compact">{authorBio}</p>
-                  )}
-                </div>
-              </div>
-
-              <Link className="article-back-link" to="/explore">
-                <span className="article-back-link__arrow" aria-hidden="true">
-                  &larr;
-                </span>
-                More writings
-              </Link>
-            </footer>
           </div>
         </article>
 

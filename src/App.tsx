@@ -172,7 +172,7 @@ export function App() {
 
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
-      <Footer />
+      {location.pathname === "/" && <Footer />}
     </>
   );
 }

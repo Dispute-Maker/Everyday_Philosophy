@@ -1,12 +1,23 @@
-import { useEffect, useRef } from "react";
-import { Link } from "react-router-dom";
-import { useAuth } from "../context/AuthContext";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import {
+  HeroIllustratedWorld,
+  PHILOSOPHICAL_NOTES,
+  type ClockAngles,
+} from "./HeroIllustratedWorld";
 
 const EYE_ANGLE_RAD = (5.5 * Math.PI) / 180;
 const COS_A = Math.cos(-EYE_ANGLE_RAD);
 const SIN_A = Math.sin(-EYE_ANGLE_RAD);
 const MAX_OFFSET_X = 9.8;
 const MAX_OFFSET_Y = 3.6;
+
+// Coherent resting antique clock time: 10:09:20
+const RESTING_CLOCK_ANGLES: ClockAngles = {
+  hour: 304.67,
+  minute: 56,
+  second: 120,
+};
 
 function buildAlmondPath(ry: number, openness: number): string {
   const closedY = 2.0;
@@ -21,7 +32,7 @@ function buildAlmondPath(ry: number, openness: number): string {
 }
 
 export function CharacterHero() {
-  const { user, loading } = useAuth();
+  const heroRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLElement | null>(null);
   const rigRef = useRef<HTMLDivElement | null>(null);
   const leftAnchorRef = useRef<SVGGElement | null>(null);
@@ -33,7 +44,110 @@ export function CharacterHero() {
   const leftScleraRef = useRef<SVGPathElement | null>(null);
   const rightScleraRef = useRef<SVGPathElement | null>(null);
 
+  const [activeObject, setActiveObject] = useState<string | null>(null);
+  const [hoveredObject, setHoveredObject] = useState<string | null>(null);
+  const [focusedObject, setFocusedObject] = useState<string | null>(null);
+  const [noteIndex, setNoteIndex] = useState(0);
+  const [clockAngles, setClockAngles] = useState<ClockAngles>(RESTING_CLOCK_ANGLES);
+
+  const clockActive =
+    activeObject === "clock" ||
+    hoveredObject === "clock" ||
+    focusedObject === "clock";
+
+  const navigate = useNavigate();
+
+  const handleActivateObject = useCallback(
+    (id: string) => {
+      if (id === "chair") {
+        navigate("/explore");
+        return;
+      }
+      if (id === "notes") {
+        if (activeObject === "notes") {
+          setNoteIndex((prev) => (prev + 1) % PHILOSOPHICAL_NOTES.length);
+        } else {
+          setActiveObject("notes");
+        }
+        return;
+      }
+      setActiveObject((prev) => (prev === id ? null : id));
+    },
+    [activeObject, navigate]
+  );
+
+  const handleHoverChange = useCallback((id: string | null) => {
+    setHoveredObject(id);
+    if (id === null) {
+      return;
+    }
+  }, []);
+
+  // Rotate handwritten note prompt cleanly on fresh hover when not pinned
+  const prevHoverRef = useRef<string | null>(null);
   useEffect(() => {
+    if (hoveredObject === "notes" && prevHoverRef.current !== "notes" && activeObject !== "notes") {
+      setNoteIndex((prev) => (prev + 1) % PHILOSOPHICAL_NOTES.length);
+    }
+    prevHoverRef.current = hoveredObject;
+  }, [hoveredObject, activeObject]);
+
+  // Clear touch-activated state when tapping outside any illustrated object
+  useEffect(() => {
+    if (!activeObject) return;
+    function onDocumentPointerDown(event: PointerEvent) {
+      const target = event.target as HTMLElement | null;
+      if (target && target.closest(".ep-world-obj")) {
+        return;
+      }
+      setActiveObject(null);
+    }
+    document.addEventListener("pointerdown", onDocumentPointerDown);
+    return () => document.removeEventListener("pointerdown", onDocumentPointerDown);
+  }, [activeObject]);
+
+  // Clock interaction: ticks smoothly only while hovered/active, returns smoothly to resting time
+  useEffect(() => {
+    const prefersReduced =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    if (!clockActive || prefersReduced) {
+      setClockAngles(RESTING_CLOCK_ANGLES);
+      return;
+    }
+
+    let rafId = 0;
+    let lastTime = performance.now();
+    let curAngles: ClockAngles = { ...RESTING_CLOCK_ANGLES };
+
+    function step(now: number) {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+
+      // Second hand glides smoothly at 36 deg/sec; minute and hour advance proportionally
+      const secondDelta = 36 * dt;
+      const minuteDelta = secondDelta / 60;
+      const hourDelta = minuteDelta / 12;
+
+      curAngles = {
+        second: curAngles.second + secondDelta,
+        minute: curAngles.minute + minuteDelta,
+        hour: curAngles.hour + hourDelta,
+      };
+      setClockAngles(curAngles);
+      rafId = window.requestAnimationFrame(step);
+    }
+
+    rafId = window.requestAnimationFrame(step);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [clockActive]);
+
+  // Preserved central character eye tracking & blinking + subtle decorative backdrop parallax
+  useEffect(() => {
+    const hero = heroRef.current;
     const rig = rigRef.current;
     const stage = stageRef.current;
     const leftAnchor = leftAnchorRef.current;
@@ -98,6 +212,10 @@ export function CharacterHero() {
     let idleTargetX = 0;
     let idleTargetY = 0;
     let nextIdleShiftAt = performance.now() + 3600;
+    let parallaxX = 0;
+    let parallaxY = 0;
+    let targetParallaxX = 0;
+    let targetParallaxY = 0;
 
     const blinkState = {
       active: false,
@@ -223,16 +341,30 @@ export function CharacterHero() {
       pointerX = event.clientX;
       pointerY = event.clientY;
       lastPointerMoveAt = performance.now();
+
+      if (hero) {
+        const rect = hero.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          const nx = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+          const ny = ((event.clientY - rect.top) / rect.height) * 2 - 1;
+          targetParallaxX = Math.max(-1, Math.min(1, nx));
+          targetParallaxY = Math.max(-1, Math.min(1, ny));
+        }
+      }
     }
 
     function onPointerLeave() {
       pointerActive = false;
       idleTargetX = 0;
       idleTargetY = 0;
+      targetParallaxX = 0;
+      targetParallaxY = 0;
     }
 
     function onBlur() {
       pointerActive = false;
+      targetParallaxX = 0;
+      targetParallaxY = 0;
     }
 
     function onStagePointerDown(event: PointerEvent) {
@@ -250,35 +382,25 @@ export function CharacterHero() {
     window.addEventListener("blur", onBlur);
     stage?.addEventListener("pointerdown", onStagePointerDown);
 
-    const portals = stage?.querySelectorAll("[data-poster-portal]") || [];
-    let lastFocusedPortal: Element | null = null;
-    const portalHandlers: Array<{
-      el: Element;
-      onFocus: () => void;
-      onEnter: () => void;
-    }> = [];
+    // Let character eyes glance gently toward keyboard-focused world objects
+    const worldObjects = stage?.querySelectorAll(".ep-world-obj") || [];
+    let lastFocusedObj: Element | null = null;
+    const objHandlers: Array<{ el: Element; onFocus: () => void }> = [];
 
-    portals.forEach((portal) => {
+    worldObjects.forEach((obj) => {
       const onFocus = () => {
-        const rect = portal.getBoundingClientRect();
+        const rect = obj.getBoundingClientRect();
         pointerActive = true;
         pointerX = rect.left + rect.width * 0.5;
-        pointerY = rect.top + rect.height * 0.4;
+        pointerY = rect.top + rect.height * 0.5;
         lastPointerMoveAt = performance.now();
-        if (lastFocusedPortal && lastFocusedPortal !== portal) {
+        if (lastFocusedObj && lastFocusedObj !== obj) {
           triggerBlink(performance.now());
         }
-        lastFocusedPortal = portal;
+        lastFocusedObj = obj;
       };
-      const onEnter = () => {
-        if (lastFocusedPortal && lastFocusedPortal !== portal) {
-          triggerBlink(performance.now());
-        }
-        lastFocusedPortal = portal;
-      };
-      portal.addEventListener("focus", onFocus);
-      portal.addEventListener("pointerenter", onEnter);
-      portalHandlers.push({ el: portal, onFocus, onEnter });
+      obj.addEventListener("focus", onFocus);
+      objHandlers.push({ el: obj, onFocus });
     });
 
     let lastFrameAt = performance.now();
@@ -307,6 +429,14 @@ export function CharacterHero() {
           eye.pupil.setAttribute("cx", eye.curX.toFixed(2));
           eye.pupil.setAttribute("cy", (eye.curY + blinkDipY).toFixed(2));
         }
+
+        const pSmooth = 1 - Math.exp(-dt * 4.5);
+        parallaxX += (targetParallaxX - parallaxX) * pSmooth;
+        parallaxY += (targetParallaxY - parallaxY) * pSmooth;
+        if (hero) {
+          hero.style.setProperty("--ep-px", parallaxX.toFixed(3));
+          hero.style.setProperty("--ep-py", parallaxY.toFixed(3));
+        }
       }
 
       rafId = window.requestAnimationFrame(tick);
@@ -320,20 +450,14 @@ export function CharacterHero() {
       document.removeEventListener("pointerleave", onPointerLeave);
       window.removeEventListener("blur", onBlur);
       stage?.removeEventListener("pointerdown", onStagePointerDown);
-      for (const h of portalHandlers) {
+      for (const h of objHandlers) {
         h.el.removeEventListener("focus", h.onFocus);
-        h.el.removeEventListener("pointerenter", h.onEnter);
       }
     };
   }, []);
 
-  const writeHref =
-    user || loading
-      ? "/blog/add-new"
-      : "/user/signin?next=%2Fblog%2Fadd-new&reason=auth";
-
   return (
-    <div className="ep-poster-hero">
+    <div ref={heroRef} className="ep-poster-hero ep-poster-hero--world">
       <div className="ep-poster-hero__inner">
         <div className="ep-plate-panel is-active" id="plate-panel-looking">
           <section
@@ -341,6 +465,7 @@ export function CharacterHero() {
             className="ep-poster-stage"
             aria-label="Everyday Philosophy hero"
           >
+            {/* Preserved Central Black Illustrated Character — Untouched Anchor */}
             <div className="ep-poster-artwork-wrap ep-poster-artwork-wrap--character">
               <div ref={rigRef} className="ep-character-rig" data-character-rig>
                 <img
@@ -427,469 +552,18 @@ export function CharacterHero() {
               </div>
             </div>
 
-            <div className="ep-hero-copy">
-              <div className="ep-hero-copy__frame" aria-hidden="true">
-                {/* Whisper-thin inner book-margin folio rules */}
-                <svg
-                  className="ep-hero-copy__edge ep-hero-copy__edge--top"
-                  viewBox="0 0 1000 12"
-                  preserveAspectRatio="none"
-                  fill="none"
-                  focusable="false"
-                >
-                  <path
-                    d="M 28 7 H 468 M 532 7 H 972"
-                    stroke="currentColor"
-                    strokeWidth="0.75"
-                    strokeLinecap="round"
-                    opacity="0.16"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                </svg>
-                <svg
-                  className="ep-hero-copy__edge ep-hero-copy__edge--bottom"
-                  viewBox="0 0 1000 12"
-                  preserveAspectRatio="none"
-                  fill="none"
-                  focusable="false"
-                >
-                  <path
-                    d="M 28 5 H 474 M 526 5 H 972"
-                    stroke="currentColor"
-                    strokeWidth="0.75"
-                    strokeLinecap="round"
-                    opacity="0.14"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                </svg>
-
-                {/* Nearly unnoticeable faint page-margin corner ticks */}
-                <svg
-                  className="ep-hero-copy__corner ep-hero-copy__corner--tl"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  focusable="false"
-                >
-                  <path
-                    d="M 6 15 V 9 Q 6 6 9 6 H 15"
-                    stroke="currentColor"
-                    strokeWidth="0.8"
-                    strokeLinecap="round"
-                    opacity="0.18"
-                  />
-                </svg>
-                <svg
-                  className="ep-hero-copy__corner ep-hero-copy__corner--tr"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  focusable="false"
-                >
-                  <path
-                    d="M 9 6 H 15 Q 18 6 18 9 V 15"
-                    stroke="currentColor"
-                    strokeWidth="0.8"
-                    strokeLinecap="round"
-                    opacity="0.18"
-                  />
-                </svg>
-                <svg
-                  className="ep-hero-copy__corner ep-hero-copy__corner--bl"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  focusable="false"
-                >
-                  <path
-                    d="M 6 9 V 15 Q 6 18 9 18 H 15"
-                    stroke="currentColor"
-                    strokeWidth="0.8"
-                    strokeLinecap="round"
-                    opacity="0.18"
-                  />
-                </svg>
-                <svg
-                  className="ep-hero-copy__corner ep-hero-copy__corner--br"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  focusable="false"
-                >
-                  <path
-                    d="M 9 18 H 15 Q 18 18 18 15 V 9"
-                    stroke="currentColor"
-                    strokeWidth="0.8"
-                    strokeLinecap="round"
-                    opacity="0.18"
-                  />
-                </svg>
-
-                {/* Subtle center bookplate stitch ornament */}
-                <span className="ep-hero-copy__crest ep-hero-copy__crest--top">
-                  <svg width="24" height="12" viewBox="0 0 24 12" fill="none" focusable="false">
-                    <path d="M 12 2.5 L 14.5 6 L 12 9.5 L 9.5 6 Z" fill="var(--color-accent)" opacity="0.68" />
-                    <circle cx="5" cy="6" r="1.1" fill="currentColor" opacity="0.32" />
-                    <circle cx="19" cy="6" r="1.1" fill="currentColor" opacity="0.32" />
-                  </svg>
-                </span>
-              </div>
-
-              <div className="ep-hero-copy__lead">
-                <span className="ep-section-head__eyebrow">
-                  An Open Community
-                </span>
-                <h1 className="ep-hero-copy__title">
-                  A space for thoughts, stories and perspectives.
-                </h1>
-                <p className="ep-hero-copy__subtitle">
-                  Read what others think about everyday life, or share something
-                  you&apos;ve been thinking about.
-                </p>
-              </div>
-            </div>
-
-            <nav className="ep-poster-portals" aria-label="Explore and write">
-              <Link
-                className="ep-poster-portal ep-poster-portal--explore"
-                to="/explore"
-                data-poster-portal="explore"
-                aria-label="Explore — Read what others think"
-              >
-                <span className="ep-poster-portal__art" aria-hidden="true">
-                  <svg
-                    className="ep-portal-svg ep-portal-svg--explore"
-                    viewBox="0 0 220 176"
-                    fill="none"
-                    xmlns="http://www.w3.org/2000/svg"
-                    focusable="false"
-                  >
-                    {/* Celestial compass arch & starry upper horizon */}
-                    <path
-                      d="M 32 98 A 78 78 0 0 1 188 98"
-                      stroke="currentColor"
-                      strokeWidth="1.25"
-                      strokeDasharray="3 5"
-                      strokeLinecap="round"
-                      opacity="0.45"
-                    />
-                    <path
-                      d="M 46 98 A 64 64 0 0 1 174 98"
-                      stroke="currentColor"
-                      strokeWidth="1"
-                      opacity="0.22"
-                    />
-                    {/* Compass cardinal ticks */}
-                    <path d="M 110 14 V 23" stroke="var(--color-accent)" strokeWidth="1.8" strokeLinecap="round" />
-                    <path d="M 55 43 L 61 49" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" opacity="0.55" />
-                    <path d="M 165 43 L 159 49" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" opacity="0.55" />
-
-                    {/* Twinkling editorial stars & drifting thought-birds */}
-                    <g className="ep-portal-svg__birds">
-                      <path
-                        d="M 48 56 Q 53 50 58 56 Q 63 50 68 56"
-                        stroke="currentColor"
-                        strokeWidth="1.45"
-                        strokeLinecap="round"
-                      />
-                      <path
-                        d="M 152 60 Q 156 55 160 60 Q 164 55 168 60"
-                        stroke="currentColor"
-                        strokeWidth="1.35"
-                        strokeLinecap="round"
-                      />
-                      <path
-                        d="M 76 34 L 78 39 L 83 41 L 78 43 L 76 48 L 74 43 L 69 41 L 74 39 Z"
-                        fill="var(--color-accent)"
-                        opacity="0.82"
-                      />
-                      <circle cx="144" cy="36" r="1.8" fill="currentColor" opacity="0.6" />
-                    </g>
-
-                    {/* Swinging woodcut reading lantern casting warm rays */}
-                    <g className="ep-portal-svg__lantern">
-                      <line
-                        x1="110"
-                        y1="22"
-                        x2="110"
-                        y2="34"
-                        stroke="currentColor"
-                        strokeWidth="1.6"
-                        strokeLinecap="round"
-                      />
-                      <circle
-                        cx="110"
-                        cy="35"
-                        r="3"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        fill="var(--color-bg)"
-                      />
-                      <path d="M 96 44 L 110 36 L 124 44 Z" fill="currentColor" />
-                      <path
-                        d="M 92 44 H 128"
-                        stroke="currentColor"
-                        strokeWidth="1.9"
-                        strokeLinecap="round"
-                      />
-                      <path d="M 97 45 L 95 69 L 125 69 L 123 45 Z" fill="currentColor" />
-                      <path
-                        d="M 101 48 L 99 65 L 121 65 L 119 48 Z"
-                        fill="var(--color-bg)"
-                      />
-                      <path
-                        className="ep-portal-svg__flame"
-                        d="M 110 50.5 C 110 50.5 105.5 55.8 105.5 59 C 105.5 61.7 107.5 63.5 110 63.5 C 112.5 63.5 114.5 61.7 114.5 59 C 114.5 55.8 110 50.5 110 50.5 Z"
-                        fill="var(--color-accent)"
-                      />
-                      <path d="M 92 69 H 128 L 121 75 H 99 Z" fill="currentColor" />
-                      <g className="ep-portal-svg__rays">
-                        <line x1="88" y1="76" x2="73" y2="87" stroke="var(--color-accent)" strokeWidth="1.4" strokeLinecap="round" />
-                        <line x1="110" y1="78" x2="110" y2="89" stroke="var(--color-accent)" strokeWidth="1.4" strokeLinecap="round" />
-                        <line x1="132" y1="76" x2="147" y2="87" stroke="var(--color-accent)" strokeWidth="1.4" strokeLinecap="round" />
-                      </g>
-                    </g>
-
-                    {/* Open storybook turning into a sunlit hillside footpath & botanical doorway */}
-                    <g className="ep-portal-svg__book">
-                      <path
-                        d="M 22 104 L 26 149 C 54 140 84 142 110 154 C 136 142 166 140 194 149 L 198 104 C 170 94 138 95 110 106 C 82 95 50 94 22 104 Z"
-                        fill="currentColor"
-                      />
-                      {/* Left page: woodcut prose & botanical olive sprig */}
-                      <path
-                        d="M 28 101 C 54 91 84 93 108 103 L 108 142 C 83 133 54 132 30 140 Z"
-                        fill="var(--color-bg)"
-                        stroke="currentColor"
-                        strokeWidth="1.8"
-                        strokeLinejoin="round"
-                      />
-                      {/* Right page: open hillside portal & rising terracotta sun */}
-                      <path
-                        d="M 192 101 C 166 91 136 93 112 103 L 112 142 C 137 133 166 132 190 140 Z"
-                        fill="var(--color-bg)"
-                        stroke="currentColor"
-                        strokeWidth="1.8"
-                        strokeLinejoin="round"
-                      />
-                      <path d="M 28 145 C 54 136 83 137 108 147" stroke="var(--color-bg)" strokeWidth="1.2" strokeLinecap="round" opacity="0.82" />
-                      <path d="M 192 145 C 166 136 137 137 112 147" stroke="var(--color-bg)" strokeWidth="1.2" strokeLinecap="round" opacity="0.82" />
-
-                      {/* Left page lines */}
-                      <path d="M 40 108 C 58 104 78 105 96 110" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" />
-                      <path d="M 40 116 C 58 112 79 113 98 118" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" opacity="0.82" />
-                      <path d="M 40 123 C 57 119.5 75 120 92 124.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" opacity="0.78" />
-                      <path d="M 41 130 C 55 127 70 127.5 84 130.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" opacity="0.72" />
-
-                      {/* Right page: sunlit rolling hills, cypress silhouette & winding trail */}
-                      <circle cx="164" cy="110" r="6" fill="var(--color-accent)" />
-                      <path d="M 121 128 C 138 118 164 119 183 128" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-                      <path d="M 136 136 C 143 129 154 126 161 121" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" />
-                      <path d="M 149 136 C 155 130 160 126 164 121" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" opacity="0.65" />
-                      {/* Tiny tree by the path */}
-                      <path d="M 131 124 C 127 117 135 113 135 122 Z" fill="currentColor" />
-
-                      {/* Terracotta ribbon bookmark */}
-                      <path
-                        className="ep-portal-svg__bookmark"
-                        d="M 108 141 L 101 164 L 108 159.5 L 115 165 L 112 141 Z"
-                        fill="var(--color-accent)"
-                      />
-                    </g>
-                  </svg>
-                </span>
-                <span className="ep-poster-portal__text">
-                  <span className="ep-poster-portal__title">Explore</span>
-                  <svg
-                    className="ep-poster-portal__rule"
-                    viewBox="0 0 120 10"
-                    fill="none"
-                    aria-hidden="true"
-                    focusable="false"
-                  >
-                    <path
-                      d="M 3 7 Q 42 1.5 84 6.5 Q 103 8.5 117 3.5"
-                      stroke="currentColor"
-                      strokeWidth="1.45"
-                      strokeLinecap="round"
-                    />
-                  </svg>
-                  <span className="ep-poster-portal__caption">
-                    Read what others think
-                  </span>
-                </span>
-              </Link>
-
-              <Link
-                className="ep-poster-portal ep-poster-portal--write"
-                to={writeHref}
-                data-poster-portal="write"
-                aria-label={
-                  user
-                    ? "Write — Share something in your notebook"
-                    : "Write — Share something"
-                }
-              >
-                <span className="ep-poster-portal__art" aria-hidden="true">
-                  <svg
-                    className="ep-portal-svg ep-portal-svg--write"
-                    viewBox="0 0 220 176"
-                    fill="none"
-                    xmlns="http://www.w3.org/2000/svg"
-                    focusable="false"
-                  >
-                    {/* Rising paper swallows / floating thought sparks lifting off the inked page */}
-                    <g className="ep-portal-svg__thought-flight">
-                      <path
-                        d="M 36 42 L 52 34 L 46 47 L 42 43 Z"
-                        fill="var(--color-accent)"
-                      />
-                      <path
-                        d="M 52 34 L 43 43 L 46 47"
-                        stroke="currentColor"
-                        strokeWidth="1.2"
-                        strokeLinejoin="round"
-                      />
-                      <path
-                        d="M 68 25 L 80 19 L 76 29 L 73 26 Z"
-                        fill="currentColor"
-                        opacity="0.82"
-                      />
-                      <path
-                        d="M 32 62 Q 48 50 62 42"
-                        stroke="currentColor"
-                        strokeWidth="1"
-                        strokeDasharray="2.5 5"
-                        strokeLinecap="round"
-                        opacity="0.45"
-                      />
-                      <circle cx="93" cy="30" r="1.7" fill="var(--color-accent)" opacity="0.75" />
-                    </g>
-
-                    {/* Open notebook scroll catching light */}
-                    <g className="ep-portal-svg__sheet">
-                      <path
-                        d="M 27 72 L 126 62 L 143 78 L 147 151 C 106 158 62 159 23 153 Z"
-                        fill="currentColor"
-                      />
-                      <path
-                        d="M 23 68 L 122 58 L 139 74 L 143 147 C 102 154 58 155 19 149 Z"
-                        fill="var(--color-bg)"
-                        stroke="currentColor"
-                        strokeWidth="1.9"
-                        strokeLinejoin="round"
-                      />
-                      {/* Curled corner */}
-                      <path
-                        d="M 122 58 L 123 75 L 139 74"
-                        fill="var(--color-bg)"
-                        stroke="currentColor"
-                        strokeWidth="1.6"
-                        strokeLinejoin="round"
-                      />
-                      {/* Ruled paper lines */}
-                      <line x1="34" y1="88" x2="114" y2="84" stroke="currentColor" strokeWidth="1" opacity="0.3" />
-                      <line x1="34" y1="101" x2="122" y2="97" stroke="currentColor" strokeWidth="1" opacity="0.3" />
-                      <line x1="34" y1="114" x2="125" y2="110" stroke="currentColor" strokeWidth="1" opacity="0.3" />
-                      <line x1="34" y1="127" x2="120" y2="123" stroke="currentColor" strokeWidth="1" opacity="0.3" />
-                      <line x1="34" y1="140" x2="96" y2="137" stroke="currentColor" strokeWidth="1" opacity="0.3" />
-
-                      {/* Expressive ink lines & animated terracotta script flourish */}
-                      <path
-                        d="M 35 86 C 46 82 58 84 69 83"
-                        stroke="currentColor"
-                        strokeWidth="1.75"
-                        strokeLinecap="round"
-                      />
-                      <path
-                        className="ep-portal-svg__script-base"
-                        d="M 35 100 C 48 96 57 101 70 97 C 76 95 79 100 84 98"
-                        stroke="currentColor"
-                        strokeWidth="1.65"
-                        strokeLinecap="round"
-                      />
-                      <path
-                        className="ep-portal-svg__script"
-                        d="M 35 113 C 49 109 61 115 74 110 C 85 106 94 112 106 109"
-                        stroke="var(--color-accent)"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                      />
-                      {/* Wax seal stamp on bottom-left corner */}
-                      <circle cx="43" cy="137" r="6" fill="var(--color-accent)" opacity="0.9" />
-                      <circle cx="43" cy="137" r="3" stroke="var(--color-bg)" strokeWidth="1.1" />
-                    </g>
-
-                    {/* Faceted crystal inkwell */}
-                    <g className="ep-portal-svg__inkwell">
-                      <ellipse cx="174" cy="148" rx="23" ry="4.5" fill="currentColor" opacity="0.2" />
-                      <path
-                        d="M 161 112 L 152 142 C 152 146 196 146 196 142 L 187 112 Z"
-                        fill="currentColor"
-                      />
-                      <rect x="163" y="104" width="22" height="8" rx="2" fill="currentColor" />
-                      <ellipse
-                        cx="174"
-                        cy="104"
-                        rx="11.5"
-                        ry="3.4"
-                        fill="var(--color-bg)"
-                        stroke="currentColor"
-                        strokeWidth="1.7"
-                      />
-                      <path d="M 164 118 L 160 137" stroke="var(--color-bg)" strokeWidth="1.7" strokeLinecap="round" />
-                      <path d="M 184 119 L 188 136" stroke="var(--color-bg)" strokeWidth="1.15" strokeLinecap="round" opacity="0.7" />
-                      <path d="M 160 140 C 169 142 179 142 188 140" stroke="var(--color-bg)" strokeWidth="1.1" strokeLinecap="round" opacity="0.6" />
-                    </g>
-
-                    {/* Winged woodcut quill poised dynamically over the active script line */}
-                    <g className="ep-portal-svg__quill">
-                      <circle
-                        className="ep-portal-svg__drop"
-                        cx="84"
-                        cy="113"
-                        r="3"
-                        fill="var(--color-accent)"
-                      />
-                      <path
-                        d="M 102 95 C 109 72 126 46 150 28 C 166 16 184 11 194 13 C 195 25 186 46 169 64 C 153 81 129 94 105 98 L 102 95 Z"
-                        fill="currentColor"
-                      />
-                      <path d="M 143 32 L 153 38 L 148 29 Z" fill="var(--color-bg)" />
-                      <path d="M 122 57 L 134 62 L 126 52 Z" fill="var(--color-bg)" />
-                      <path d="M 167 61 L 155 58 L 163 66 Z" fill="var(--color-bg)" />
-                      <path
-                        d="M 85 112 C 111 86 148 48 190 15"
-                        stroke="var(--color-bg)"
-                        strokeWidth="2.15"
-                        strokeLinecap="round"
-                      />
-                      <path d="M 126 75 C 136 69 146 63 155 58" stroke="var(--color-bg)" strokeWidth="1.2" strokeLinecap="round" opacity="0.85" />
-                      <path d="M 141 59 C 152 51 163 43 173 38" stroke="var(--color-bg)" strokeWidth="1.15" strokeLinecap="round" opacity="0.8" />
-                      <path d="M 115 81 C 117 70 123 59 129 50" stroke="var(--color-bg)" strokeWidth="1.15" strokeLinecap="round" opacity="0.8" />
-                      <path d="M 85 112 L 102 92 L 109 98 Z" fill="currentColor" />
-                      <line x1="86" y1="111" x2="98" y2="99" stroke="var(--color-bg)" strokeWidth="1.2" strokeLinecap="round" />
-                    </g>
-                  </svg>
-                </span>
-                <span className="ep-poster-portal__text">
-                  <span className="ep-poster-portal__title">Write</span>
-                  <svg
-                    className="ep-poster-portal__rule"
-                    viewBox="0 0 120 10"
-                    fill="none"
-                    aria-hidden="true"
-                    focusable="false"
-                  >
-                    <path
-                      d="M 4 6.5 Q 46 2 88 7 Q 105 8.5 117 3.5"
-                      stroke="currentColor"
-                      strokeWidth="1.45"
-                      strokeLinecap="round"
-                    />
-                  </svg>
-                  <span className="ep-poster-portal__caption">
-                    Share something
-                  </span>
-                </span>
-              </Link>
-            </nav>
+            {/* Interactive Illustrated World Surrounding the Character + Torn-Paper Tagline */}
+            <HeroIllustratedWorld
+              activeObject={activeObject}
+              hoveredObject={hoveredObject}
+              focusedObject={focusedObject}
+              noteIndex={noteIndex}
+              clockAngles={clockAngles}
+              clockAnimating={clockActive}
+              onActivate={handleActivateObject}
+              onHoverChange={handleHoverChange}
+              onFocusChange={setFocusedObject}
+            />
           </section>
         </div>
       </div>

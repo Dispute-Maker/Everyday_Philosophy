@@ -302,9 +302,6 @@ export function ExplorePage() {
               <header className="ep-explore-header">
                 <div className="ep-explore-header__top">
                   <div>
-                    <span className="ep-section-head__eyebrow">
-                      Everyday Philosophy
-                    </span>
                     <h1 className="ep-explore-header__title">
                       {activeTheme ? activeTheme.label : "Explore Writings"}
                     </h1>
@@ -316,11 +313,6 @@ export function ExplorePage() {
                     Write
                   </Link>
                 </div>
-                <p className="ep-explore-header__lead">
-                  {activeTheme
-                    ? activeTheme.description
-                    : "Thoughts on life, written by people living it. Browse essays, vote on what resonates, and join the conversation."}
-                </p>
               </header>
 
               {/* Mobile Horizontal Theme Switcher */}
@@ -612,23 +604,6 @@ export function ExplorePage() {
                 </div>
               )}
 
-              <div className="ep-explore-card">
-                <h2 className="ep-explore-card__title">
-                  About Everyday Philosophy
-                </h2>
-                <p className="ep-explore-header__lead">
-                  An editorial space where writing comes first. Share honest
-                  reflections under your real name or a pen name.
-                </p>
-                <div style={{ marginTop: "0.85rem" }}>
-                  <Link
-                    className="btn-editorial btn-editorial-primary btn-editorial-sm"
-                    to={writeHref}
-                  >
-                    Write an Essay
-                  </Link>
-                </div>
-              </div>
             </aside>
           </div>
         </div>

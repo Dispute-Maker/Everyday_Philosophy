@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { MessageSquare, Share2 } from "lucide-react";
 import type { PostSummary } from "../types";
 import {
   copyOrSharePost,
@@ -10,6 +9,7 @@ import {
   getStoryExcerpt,
   getTopicToneKey,
 } from "../utils/editorial";
+import { SmoothCommentIcon, SmoothShareIcon } from "./SmoothIcons";
 import { VoteAndBookmarkActions } from "./VoteAndBookmarkActions";
 
 interface FeedEntryCardProps {
@@ -168,7 +168,7 @@ export function FeedEntryCard({
             to={`/blog/${story._id}#comments`}
             aria-label={`${commentCount} ${commentCount === 1 ? "comment" : "comments"}`}
           >
-            <MessageSquare size={15} aria-hidden="true" />
+            <SmoothCommentIcon size={16} />
             <span>{commentCount}</span>
           </Link>
 
@@ -178,7 +178,7 @@ export function FeedEntryCard({
             onClick={() => void handleShare()}
             aria-label={`Share link to ${story.title}`}
           >
-            <Share2 size={15} aria-hidden="true" />
+            <SmoothShareIcon size={16} />
             <span>Share</span>
           </button>
 
