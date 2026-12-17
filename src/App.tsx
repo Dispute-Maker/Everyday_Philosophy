@@ -9,6 +9,7 @@ import { BookmarksPage } from "./pages/BookmarksPage";
 import { EditProfilePage } from "./pages/EditProfilePage";
 import { ExplorePage } from "./pages/ExplorePage";
 import { HomePage } from "./pages/HomePage";
+import { ContactPage, PrivacyPage, TermsPage } from "./pages/LegalPages";
 import { ModerationPage } from "./pages/ModerationPage";
 import { MyWritingsPage } from "./pages/MyWritingsPage";
 import { ProfilePage } from "./pages/ProfilePage";
@@ -43,7 +44,10 @@ function getPageThemeForPath(pathname: string): string {
     pathname === "/stories" ||
     pathname === "/thinkers" ||
     pathname.startsWith("/topic/") ||
-    pathname === "/search"
+    pathname === "/search" ||
+    pathname === "/privacy" ||
+    pathname === "/terms" ||
+    pathname === "/contact"
   ) {
     return "explore";
   }
@@ -102,6 +106,9 @@ export function App() {
         <Route path="/topics" element={<TopicsPage />} />
         <Route path="/topic/:slug" element={<ExplorePage />} />
         <Route path="/search" element={<SearchPage />} />
+        <Route path="/privacy" element={<PrivacyPage />} />
+        <Route path="/terms" element={<TermsPage />} />
+        <Route path="/contact" element={<ContactPage />} />
 
         <Route
           path="/blog/add-new"

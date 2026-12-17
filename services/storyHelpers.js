@@ -6,44 +6,67 @@ const CANONICAL_THEMES = [
   {
     slug: "everyday-life",
     label: "Everyday Life",
-    description: "Ordinary routines, attention, and the texture of daily hours.",
+    tone: "terracotta",
+    description:
+      "Ordinary routines, mornings, attention, and the quiet texture of daily hours.",
   },
   {
-    slug: "choices-freedom",
-    label: "Choices & Freedom",
-    description: "Decisions, hesitation, responsibility, and crossroads.",
+    slug: "relationships",
+    label: "Relationships",
+    tone: "indigo",
+    description:
+      "Friendship, listening, honest repair, solitude, and understanding one another.",
   },
   {
-    slug: "relationships-people",
-    label: "Relationships & People",
-    description: "Friendship, listening, solitude, and understanding one another.",
+    slug: "human-behaviour",
+    label: "Human Behaviour",
+    tone: "plum",
+    description:
+      "Choices, habits, attention, social scoreboards, and why we act the way we do.",
   },
   {
-    slug: "happiness-emotions",
-    label: "Happiness & Emotions",
-    description: "Contentment, sorrow, patience, stillness, and inner weather.",
+    slug: "happiness-purpose",
+    label: "Happiness & Purpose",
+    tone: "amber",
+    description:
+      "Contentment, meaning, small rituals, craft, and what sustains a good life.",
   },
   {
-    slug: "identity-self",
-    label: "Identity & Self",
-    description: "Who we are in solitude, memory, change, and integrity.",
+    slug: "growth",
+    label: "Growth",
+    tone: "sage",
+    description:
+      "Patience, changing your mind, clumsy beginnings, and honoring the next mile.",
   },
   {
-    slug: "purpose-growth",
-    label: "Purpose & Growth",
-    description: "Meaning, craft, commitment, and honoring the next mile.",
-  },
-  {
-    slug: "observations",
-    label: "Observations",
-    description: "Quiet social notes, shared spaces, and modern habits.",
-  },
-  {
-    slug: "open-questions",
-    label: "Open Questions",
-    description: "Unfinished inquiries meant to be lived with patiently.",
+    slug: "reflections",
+    label: "Reflections",
+    tone: "teal",
+    description:
+      "Inner life, unhurried questions, slow reading, and sitting with uncertainty.",
   },
 ];
+
+const CANONICAL_THEME_BY_SLUG = new Map(
+  CANONICAL_THEMES.map((theme) => [theme.slug, theme])
+);
+
+const LEGACY_THEME_SLUG_MAP = {
+  "everyday-life": "everyday-life",
+  "relationships": "relationships",
+  "relationships-people": "relationships",
+  "human-behaviour": "human-behaviour",
+  "human-behavior": "human-behaviour",
+  "choices-freedom": "human-behaviour",
+  observations: "human-behaviour",
+  "happiness-purpose": "happiness-purpose",
+  "happiness-emotions": "happiness-purpose",
+  growth: "growth",
+  "purpose-growth": "growth",
+  reflections: "reflections",
+  "identity-self": "reflections",
+  "open-questions": "reflections",
+};
 
 function escapeRegExp(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -65,6 +88,19 @@ function slugifyTopic(raw) {
     .slice(0, 50);
 }
 
+function resolveCanonicalTheme(rawInput, { strict = false } = {}) {
+  const cleaned = typeof rawInput === "string" ? rawInput.trim() : "";
+  const candidateSlug = slugifyTopic(cleaned);
+  if (!candidateSlug) {
+    return strict ? null : CANONICAL_THEME_BY_SLUG.get("reflections");
+  }
+  const mappedSlug = LEGACY_THEME_SLUG_MAP[candidateSlug];
+  if (mappedSlug && CANONICAL_THEME_BY_SLUG.has(mappedSlug)) {
+    return CANONICAL_THEME_BY_SLUG.get(mappedSlug);
+  }
+  return strict ? null : CANONICAL_THEME_BY_SLUG.get("reflections");
+}
+
 function normalizeTopic(raw) {
   if (typeof raw !== "string") return "";
   const cleaned = raw
@@ -72,7 +108,9 @@ function normalizeTopic(raw) {
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, MAX_TOPIC_LENGTH);
-  return slugifyTopic(cleaned) ? cleaned : "";
+  if (!slugifyTopic(cleaned)) return "";
+  const canonical = resolveCanonicalTheme(cleaned, { strict: true });
+  return canonical ? canonical.label : cleaned;
 }
 
 function normalizeTags(raw) {
@@ -104,17 +142,37 @@ function normalizeTags(raw) {
   return result;
 }
 
+function getCanonicalSlugsMatchingTarget(targetSlug) {
+  const normalizedTarget = slugifyTopic(targetSlug);
+  if (!normalizedTarget) return null;
+  const resolved = LEGACY_THEME_SLUG_MAP[normalizedTarget] || normalizedTarget;
+  const matchingLegacy = Object.entries(LEGACY_THEME_SLUG_MAP)
+    .filter(([, mapped]) => mapped === resolved)
+    .map(([legacySlug]) => legacySlug);
+  return {
+    resolvedSlug: resolved,
+    allowedSlugs: new Set([resolved, ...matchingLegacy]),
+  };
+}
+
 function storyMatchesTopicSlug(story, targetSlug) {
   if (!story || !targetSlug) return false;
-  const normalizedTarget = slugifyTopic(targetSlug);
-  if (!normalizedTarget) return false;
-  if (story.topic && slugifyTopic(story.topic) === normalizedTarget) {
+  const matchSet = getCanonicalSlugsMatchingTarget(targetSlug);
+  if (!matchSet) return false;
+
+  const storyResolved = resolveCanonicalTheme(story.topicSlug || story.topic, {
+    strict: true,
+  });
+  if (storyResolved && storyResolved.slug === matchSet.resolvedSlug) {
+    return true;
+  }
+  if (story.topic && matchSet.allowedSlugs.has(slugifyTopic(story.topic))) {
     return true;
   }
   if (Array.isArray(story.tags)) {
     return story.tags.some((tag) => {
       const label = typeof tag === "string" ? tag : tag && tag.label;
-      return label && slugifyTopic(label) === normalizedTarget;
+      return label && slugifyTopic(label) === matchSet.resolvedSlug;
     });
   }
   return false;
@@ -194,6 +252,19 @@ function expectsJsonResponse(req) {
   );
 }
 
+function resolveAuthorDisplayName(createdBy, authorIdentity = "real") {
+  if (!createdBy || typeof createdBy !== "object") {
+    return "Everyday Philosophy Writer";
+  }
+  const penName = typeof createdBy.penName === "string" ? createdBy.penName.trim() : "";
+  const fullName =
+    typeof createdBy.fullName === "string" ? createdBy.fullName.trim() : "";
+  if (authorIdentity === "pen" && penName) {
+    return penName;
+  }
+  return fullName || penName || "Everyday Philosophy Writer";
+}
+
 function decorateStory(
   blog,
   currentUserId,
@@ -205,7 +276,6 @@ function decorateStory(
   const plain = typeof blog.toObject === "function" ? blog.toObject() : { ...blog };
   const blogId = String(plain._id);
 
-  // Vote summary prefers normalized Vote collection, falling back to legacy likes only if no map passed
   let upvotes = 0;
   let downvotes = 0;
   let score = 0;
@@ -217,12 +287,6 @@ function decorateStory(
     downvotes = Number(summary.downvotes) || 0;
     score = Number(summary.score) || 0;
     userVote = Number(summary.userVote) || 0;
-  } else {
-    const rawLikes = Array.isArray(plain.likes) ? plain.likes : [];
-    const uniqueLikerIds = new Set(rawLikes.map((id) => String(id)));
-    upvotes = uniqueLikerIds.size;
-    score = upvotes;
-    userVote = currentUserId && uniqueLikerIds.has(String(currentUserId)) ? 1 : 0;
   }
 
   const commentCount =
@@ -231,12 +295,14 @@ function decorateStory(
       : 0;
 
   const isBookmarked =
-    bookmarkedIdSet instanceof Set
-      ? bookmarkedIdSet.has(blogId)
-      : false;
+    bookmarkedIdSet instanceof Set ? bookmarkedIdSet.has(blogId) : false;
 
-  const topic = normalizeTopic(plain.topic);
-  const topicSlug = topic ? slugifyTopic(topic) : "";
+  const canonicalTheme = resolveCanonicalTheme(plain.topicSlug || plain.topic, {
+    strict: false,
+  });
+  const topic = canonicalTheme.label;
+  const topicSlug = canonicalTheme.slug;
+
   const tags = normalizeTags(plain.tags).map((label) => ({
     label,
     slug: slugifyTopic(label),
@@ -249,20 +315,33 @@ function decorateStory(
     typeof plain.excerpt === "string" ? plain.excerpt.trim() : "";
   const coverImageAlt =
     typeof plain.coverImageAlt === "string" ? plain.coverImageAlt.trim() : "";
-
   const coverImageURL = sanitizeMediaUrl(plain.coverImageURL, "");
+
+  const authorIdentity = plain.authorIdentity === "pen" ? "pen" : "real";
+  let displayAuthorName = "Everyday Philosophy Writer";
+
   if (
     plain.createdBy &&
     typeof plain.createdBy === "object" &&
     plain.createdBy._bsontype !== "ObjectId" &&
     typeof plain.createdBy.fullName === "string"
   ) {
+    const cleanPenName =
+      typeof plain.createdBy.penName === "string"
+        ? plain.createdBy.penName.trim()
+        : "";
+    displayAuthorName = resolveAuthorDisplayName(plain.createdBy, authorIdentity);
     plain.createdBy = {
-      ...plain.createdBy,
+      _id: plain.createdBy._id ? String(plain.createdBy._id) : null,
+      fullName: plain.createdBy.fullName,
+      penName: cleanPenName,
+      displayAuthorName,
+      bio: typeof plain.createdBy.bio === "string" ? plain.createdBy.bio : "",
       profileImageURL: sanitizeMediaUrl(
         plain.createdBy.profileImageURL,
         "/images/default.png"
       ),
+      isEditorialAccount: Boolean(plain.createdBy.isEditorialAccount),
     };
   }
 
@@ -272,6 +351,7 @@ function decorateStory(
 
   return {
     ...plain,
+    _id: blogId,
     status,
     isDraft: status === "draft",
     coverImageURL,
@@ -280,6 +360,8 @@ function decorateStory(
     tags,
     excerpt,
     coverImageAlt,
+    authorIdentity,
+    displayAuthorName,
     isEditorial,
     upvotes,
     downvotes,
@@ -349,7 +431,9 @@ function sortRecommendedStories(stories) {
     const recencyBoost = 2.4 / (1 + ageDays / 12);
     const netScore = Number(story.score) || 0;
     const voteSignal =
-      netScore >= 0 ? Math.log1p(netScore) * 1.45 : -Math.log1p(Math.abs(netScore)) * 1.3;
+      netScore >= 0
+        ? Math.log1p(netScore) * 1.45
+        : -Math.log1p(Math.abs(netScore)) * 1.3;
     const discussionSignal = Math.log1p(Number(story.commentCount) || 0) * 0.95;
     const communityLift = story.isEditorial ? 0 : 0.45;
     return {
@@ -363,7 +447,6 @@ function sortRecommendedStories(stories) {
     return new Date(b.story.createdAt || 0) - new Date(a.story.createdAt || 0);
   });
 
-  // Gentle theme diversity pass so consecutive recommended stories span distinct reflections
   const remaining = [...scored];
   const arranged = [];
   let lastTopicSlug = "";
@@ -385,7 +468,6 @@ function sortRecommendedStories(stories) {
 }
 
 function extractTopicDirectory(stories) {
-  if (!Array.isArray(stories)) return [];
   const entries = new Map();
 
   for (const canonical of CANONICAL_THEMES) {
@@ -399,73 +481,32 @@ function extractTopicDirectory(stories) {
     });
   }
 
-  for (const story of stories) {
-    if (!story) continue;
-    const storyId = String(story._id || "");
-    const topicLabel = normalizeTopic(story.topic);
-    const topicSlug = topicLabel ? slugifyTopic(topicLabel) : "";
-
-    if (topicSlug) {
-      let entry = entries.get(topicSlug);
-      if (!entry) {
-        entry = {
-          slug: topicSlug,
-          label: topicLabel,
-          description: "",
-          storyIds: new Set(),
-          primaryCount: 0,
-          isCanonical: false,
-        };
-        entries.set(topicSlug, entry);
-      } else if (entry.primaryCount === 0 && !entry.isCanonical) {
-        entry.label = topicLabel;
+  if (Array.isArray(stories)) {
+    for (const story of stories) {
+      if (!story) continue;
+      const storyId = String(story._id || "");
+      const canonical = resolveCanonicalTheme(story.topicSlug || story.topic, {
+        strict: false,
+      });
+      const entry = entries.get(canonical.slug);
+      if (entry) {
+        entry.storyIds.add(storyId);
+        entry.primaryCount += 1;
       }
-      entry.storyIds.add(storyId);
-      entry.primaryCount += 1;
-    }
-
-    const rawTags = Array.isArray(story.tags) ? story.tags : [];
-    for (const tag of rawTags) {
-      const label =
-        typeof tag === "string"
-          ? normalizeTopic(tag)
-          : tag && typeof tag.label === "string"
-            ? tag.label
-            : "";
-      const slug = label ? slugifyTopic(label) : "";
-      if (!slug) continue;
-      let entry = entries.get(slug);
-      if (!entry) {
-        entry = {
-          slug,
-          label,
-          description: "",
-          storyIds: new Set(),
-          primaryCount: 0,
-          isCanonical: false,
-        };
-        entries.set(slug, entry);
-      }
-      entry.storyIds.add(storyId);
     }
   }
 
-  return Array.from(entries.values())
-    .filter((entry) => entry.storyIds.size > 0 || entry.isCanonical)
-    .map((entry) => ({
-      slug: entry.slug,
-      label: entry.label,
-      description: entry.description,
-      count: entry.storyIds.size,
-      primaryCount: entry.primaryCount,
-      isCanonical: entry.isCanonical,
-    }))
-    .sort((a, b) => {
-      if (a.isCanonical !== b.isCanonical) return a.isCanonical ? -1 : 1;
-      if (b.count !== a.count) return b.count - a.count;
-      if (b.primaryCount !== a.primaryCount) return b.primaryCount - a.primaryCount;
-      return a.label.localeCompare(b.label);
-    });
+  return CANONICAL_THEMES.map((canonical) => {
+    const entry = entries.get(canonical.slug);
+    return {
+      slug: canonical.slug,
+      label: canonical.label,
+      description: canonical.description,
+      count: entry ? entry.storyIds.size : 0,
+      primaryCount: entry ? entry.primaryCount : 0,
+      isCanonical: true,
+    };
+  });
 }
 
 function extractAuthorDirectory(stories, limit = 6) {
@@ -483,7 +524,11 @@ function extractAuthorDirectory(stories, limit = 6) {
     if (!entry) {
       entry = {
         _id: author._id,
-        fullName: author.fullName || "Everyday Philosophy Writer",
+        fullName:
+          story.displayAuthorName ||
+          author.displayAuthorName ||
+          author.fullName ||
+          "Everyday Philosophy Writer",
         profileImageURL: author.profileImageURL || "/images/default.png",
         isEditorialAccount: Boolean(author.isEditorialAccount),
         storyCount: 0,
@@ -514,7 +559,9 @@ function extractAuthorDirectory(stories, limit = 6) {
 function findRelatedStories(currentStory, candidateStories, limit = 3) {
   if (!currentStory || !Array.isArray(candidateStories)) return [];
   const currentId = String(currentStory._id || "");
-  const currentTopicSlug = currentStory.topicSlug || slugifyTopic(currentStory.topic || "");
+  const currentTopicSlug =
+    currentStory.topicSlug ||
+    resolveCanonicalTheme(currentStory.topic, { strict: false }).slug;
   const currentTagSlugs = new Set(
     (Array.isArray(currentStory.tags) ? currentStory.tags : [])
       .map((t) => (typeof t === "string" ? slugifyTopic(t) : t && t.slug))
@@ -529,7 +576,9 @@ function findRelatedStories(currentStory, candidateStories, limit = 3) {
   for (const candidate of candidateStories) {
     if (!candidate || String(candidate._id || "") === currentId) continue;
     let rankScore = 0;
-    const candTopicSlug = candidate.topicSlug || slugifyTopic(candidate.topic || "");
+    const candTopicSlug =
+      candidate.topicSlug ||
+      resolveCanonicalTheme(candidate.topic, { strict: false }).slug;
     const candTagSlugs = (Array.isArray(candidate.tags) ? candidate.tags : [])
       .map((t) => (typeof t === "string" ? slugifyTopic(t) : t && t.slug))
       .filter(Boolean);
@@ -537,15 +586,9 @@ function findRelatedStories(currentStory, candidateStories, limit = 3) {
     if (currentTopicSlug && candTopicSlug && currentTopicSlug === candTopicSlug) {
       rankScore += 5;
     }
-    if (currentTopicSlug && candTagSlugs.includes(currentTopicSlug)) {
-      rankScore += 3;
-    }
-    if (candTopicSlug && currentTagSlugs.has(candTopicSlug)) {
-      rankScore += 3;
-    }
     for (const tagSlug of candTagSlugs) {
       if (currentTagSlugs.has(tagSlug)) {
-        rankScore += 3;
+        rankScore += 2;
       }
     }
     const candAuthorId =
@@ -553,7 +596,7 @@ function findRelatedStories(currentStory, candidateStories, limit = 3) {
         ? String(candidate.createdBy._id)
         : "";
     if (currentAuthorId && candAuthorId && currentAuthorId === candAuthorId) {
-      rankScore += 2;
+      rankScore += 1.5;
     }
     if ((candidate.score || 0) > 0) {
       rankScore += 0.5;
@@ -625,6 +668,7 @@ module.exports = {
   escapeRegExp,
   normalizeSearchQuery,
   slugifyTopic,
+  resolveCanonicalTheme,
   normalizeTopic,
   normalizeTags,
   storyMatchesTopicSlug,
@@ -632,6 +676,7 @@ module.exports = {
   sanitizeMediaUrl,
   isSameOriginMutation,
   expectsJsonResponse,
+  resolveAuthorDisplayName,
   decorateStory,
   decorateStories,
   sortByNewest,

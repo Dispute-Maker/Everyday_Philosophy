@@ -1,6 +1,8 @@
 export interface AuthorSummary {
   _id: string | null;
   fullName: string;
+  penName?: string;
+  displayAuthorName?: string;
   bio?: string;
   profileImageURL: string;
   isEditorialAccount?: boolean;
@@ -10,6 +12,8 @@ export interface AuthorSummary {
 export interface AuthUser {
   _id: string;
   fullName: string;
+  penName: string;
+  preferredAuthorIdentity: "real" | "pen";
   email: string;
   bio: string;
   profileImageURL: string;
@@ -32,6 +36,8 @@ export interface PostSummary {
   excerpt: string;
   coverImageURL: string;
   coverImageAlt: string;
+  authorIdentity: "real" | "pen";
+  displayAuthorName: string;
   isEditorial: boolean;
   status: "draft" | "published";
   isDraft: boolean;
@@ -89,6 +95,8 @@ export interface PostsListResponse {
   activeTopicSlug: string;
   query: string;
   topics: ThemeItem[];
+  popularThemes?: ThemeItem[];
+  featuredPosts?: PostSummary[];
   canonicalThemes: Array<{ slug: string; label: string; description: string }>;
   featuredAuthors: DirectoryAuthor[];
 }

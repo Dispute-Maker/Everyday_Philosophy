@@ -1,16 +1,15 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Search, X } from "lucide-react";
 import { api, ApiError } from "../api/client";
-import { StoryCard } from "../components/StoryCard";
-import { VoteAndBookmarkActions } from "../components/VoteAndBookmarkActions";
+import { FeedEntryCard } from "../components/FeedEntryCard";
 import { useAuth } from "../context/AuthContext";
-import type { DirectoryAuthor, PostSummary, ThemeItem } from "../types";
+import type { PostSummary, ThemeItem } from "../types";
 import {
-  estimateReadingTime,
-  formatShortDate,
-  getMonogram,
-  getStoryExcerpt,
+  CANONICAL_THEMES,
+  getPostAuthorDisplayName,
   getTopicToneKey,
+  resolveCanonicalThemeSlug,
 } from "../utils/editorial";
 
 const SORT_OPTIONS = [
@@ -19,6 +18,8 @@ const SORT_OPTIONS = [
   { value: "popular", label: "Popular" },
   { value: "top", label: "Top" },
 ] as const;
+
+const EXPLORE_BATCH_SIZE = 6;
 
 export function ExplorePage() {
   const { user } = useAuth();
@@ -36,41 +37,86 @@ export function ExplorePage() {
         ? "newest"
         : "recommended";
 
-  const activeTopicSlug = routeTopicSlug || searchParams.get("topic") || "";
-  const query = searchParams.get("q") || "";
-  const pageParam = parseInt(searchParams.get("page") || "1", 10);
-  const currentPage = Number.isFinite(pageParam) && pageParam > 0 ? pageParam : 1;
+  const rawTopicParam = routeTopicSlug || searchParams.get("topic") || "";
+  const activeTopicSlug = rawTopicParam
+    ? resolveCanonicalThemeSlug(rawTopicParam)
+    : "";
+  const urlQuery = searchParams.get("q") || "";
 
+  const [searchInput, setSearchInput] = useState(urlQuery);
   const [posts, setPosts] = useState<PostSummary[]>([]);
   const [topics, setTopics] = useState<ThemeItem[]>([]);
-  const [authors, setAuthors] = useState<DirectoryAuthor[]>([]);
+  const [popularThemes, setPopularThemes] = useState<ThemeItem[]>([]);
+  const [featuredPosts, setFeaturedPosts] = useState<PostSummary[]>([]);
   const [totalCount, setTotalCount] = useState(0);
-  const [totalPages, setTotalPages] = useState(1);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+
+  const feedGenerationRef = useRef(0);
+  const loadingMoreRef = useRef(false);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    let active = true;
+    setSearchInput(urlQuery);
+  }, [urlQuery]);
+
+  // Debounced live search syncing to URL params
+  useEffect(() => {
+    const trimmed = searchInput.trim();
+    if (trimmed === urlQuery.trim()) return;
+    const timer = window.setTimeout(() => {
+      const params = new URLSearchParams();
+      if (activeSort !== "recommended") params.set("sort", activeSort);
+      if (activeTopicSlug) params.set("topic", activeTopicSlug);
+      if (trimmed) params.set("q", trimmed);
+      setSearchParams(params);
+    }, 280);
+    return () => window.clearTimeout(timer);
+  }, [searchInput, urlQuery, activeSort, activeTopicSlug, setSearchParams]);
+
+  // Load initial batch whenever sort, topic, or search query changes
+  useEffect(() => {
+    const generation = ++feedGenerationRef.current;
+    loadingMoreRef.current = false;
     setLoading(true);
+    setLoadingMore(false);
     setError(null);
+    setLoadMoreError(null);
+    setCurrentPage(1);
+    setHasMore(false);
+
     api
       .getPosts({
         sort: activeSort,
         topic: activeTopicSlug,
-        q: query,
-        page: currentPage,
-        limit: 10,
+        q: urlQuery,
+        page: 1,
+        limit: EXPLORE_BATCH_SIZE,
       })
       .then((res) => {
-        if (!active) return;
+        if (feedGenerationRef.current !== generation) return;
         setPosts(res.posts);
-        setTopics(res.topics);
-        setAuthors(res.featuredAuthors || []);
+        setTopics(res.topics || []);
+        setPopularThemes(
+          res.popularThemes && res.popularThemes.length > 0
+            ? res.popularThemes
+            : [...(res.topics || [])].sort((a, b) => b.count - a.count)
+        );
+        setFeaturedPosts(res.featuredPosts || []);
         setTotalCount(res.totalCount);
-        setTotalPages(res.totalPages);
+        setCurrentPage(res.page || 1);
+        setHasMore(
+          typeof res.hasNext === "boolean"
+            ? res.hasNext
+            : (res.page || 1) < (res.totalPages || 1)
+        );
       })
       .catch((err) => {
-        if (!active) return;
+        if (feedGenerationRef.current !== generation) return;
         setError(
           err instanceof ApiError
             ? err.message
@@ -78,38 +124,116 @@ export function ExplorePage() {
         );
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (feedGenerationRef.current === generation) {
+          setLoading(false);
+        }
       });
+  }, [activeSort, activeTopicSlug, urlQuery]);
 
-    return () => {
-      active = false;
-    };
-  }, [activeSort, activeTopicSlug, query, currentPage]);
+  const loadNextBatch = useCallback(() => {
+    if (loading || loadingMoreRef.current || !hasMore) return;
+    const generation = feedGenerationRef.current;
+    const nextPage = currentPage + 1;
 
-  const activeTopicEntry = topics.find((t) => t.slug === activeTopicSlug);
-  const activeTopicLabel = activeTopicEntry
-    ? activeTopicEntry.label
-    : activeTopicSlug
-      ? activeTopicSlug
-          .split("-")
-          .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-          .join(" ")
-      : "";
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    setLoadMoreError(null);
+
+    api
+      .getPosts({
+        sort: activeSort,
+        topic: activeTopicSlug,
+        q: urlQuery,
+        page: nextPage,
+        limit: EXPLORE_BATCH_SIZE,
+      })
+      .then((res) => {
+        if (feedGenerationRef.current !== generation) return;
+        setPosts((prev) => {
+          const seenIds = new Set(prev.map((item) => item._id));
+          const fresh = res.posts.filter((item) => !seenIds.has(item._id));
+          return fresh.length > 0 ? [...prev, ...fresh] : prev;
+        });
+        setTotalCount(res.totalCount);
+        setCurrentPage(res.page || nextPage);
+        setHasMore(
+          typeof res.hasNext === "boolean"
+            ? res.hasNext
+            : (res.page || nextPage) < (res.totalPages || 1)
+        );
+      })
+      .catch((err) => {
+        if (feedGenerationRef.current !== generation) return;
+        setLoadMoreError(
+          err instanceof ApiError
+            ? err.message
+            : "Could not load more writings."
+        );
+      })
+      .finally(() => {
+        if (feedGenerationRef.current === generation) {
+          loadingMoreRef.current = false;
+          setLoadingMore(false);
+        }
+      });
+  }, [activeSort, activeTopicSlug, urlQuery, currentPage, hasMore, loading]);
+
+  // Reddit-inspired endless scroll trigger via IntersectionObserver
+  useEffect(() => {
+    const sentinel = sentinelRef.current;
+    if (!sentinel || loading || !hasMore || loadMoreError) return;
+
+    if (typeof IntersectionObserver === "undefined") {
+      const handleScroll = () => {
+        const rect = sentinel.getBoundingClientRect();
+        if (rect.top <= window.innerHeight + 320) {
+          loadNextBatch();
+        }
+      };
+      window.addEventListener("scroll", handleScroll, { passive: true });
+      handleScroll();
+      return () => window.removeEventListener("scroll", handleScroll);
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            loadNextBatch();
+            break;
+          }
+        }
+      },
+      { rootMargin: "360px 0px", threshold: 0.01 }
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [loading, hasMore, loadMoreError, loadNextBatch]);
+
+  const themeCountMap = new Map(topics.map((t) => [t.slug, t.count]));
+  const totalAllThemes = CANONICAL_THEMES.reduce(
+    (sum, item) => sum + (themeCountMap.get(item.slug) || 0),
+    0
+  );
+
+  const activeTheme = activeTopicSlug
+    ? CANONICAL_THEMES.find((t) => t.slug === activeTopicSlug) || null
+    : null;
 
   function updateExploreParams(next: {
     sort?: string;
     topic?: string;
-    page?: number;
+    q?: string;
   }) {
     const params = new URLSearchParams();
     const nextSort = next.sort !== undefined ? next.sort : activeSort;
     const nextTopic = next.topic !== undefined ? next.topic : activeTopicSlug;
-    const nextPage = next.page !== undefined ? next.page : 1;
+    const nextQ = next.q !== undefined ? next.q : urlQuery;
 
     if (nextSort && nextSort !== "recommended") params.set("sort", nextSort);
     if (nextTopic) params.set("topic", nextTopic);
-    if (query) params.set("q", query);
-    if (nextPage > 1) params.set("page", String(nextPage));
+    if (nextQ.trim()) params.set("q", nextQ.trim());
     setSearchParams(params);
   }
 
@@ -117,370 +241,398 @@ export function ExplorePage() {
     setPosts((prev) =>
       prev.map((item) => (item._id === storyId ? { ...item, ...patch } : item))
     );
+    setFeaturedPosts((prev) =>
+      prev.map((item) => (item._id === storyId ? { ...item, ...patch } : item))
+    );
   }
 
-  const showLeadFeature = currentPage === 1 && posts.length > 0 && !query;
-  const leadStory = showLeadFeature ? posts[0] : null;
-  const gridStories = showLeadFeature ? posts.slice(1) : posts;
-  const gridLayout =
-    gridStories.length === 2 || gridStories.length === 4 ? "two-up" : "three-up";
-
-  const bannerTitle = activeTopicLabel
-    ? activeTopicLabel
-    : activeSort === "popular"
-      ? "Most Appreciated"
-      : activeSort === "top"
-        ? "Highest Rated"
-        : activeSort === "newest"
-          ? "Newest Reflections"
-          : "Explore";
+  const hasActiveFilter = Boolean(activeTopicSlug || urlQuery.trim());
+  const writeHref = user
+    ? "/blog/add-new"
+    : "/user/signup?next=%2Fblog%2Fadd-new";
 
   return (
     <main className="editorial-main" id="main-content">
-      <header className="ep-page-banner">
+      <section className="ep-explore-section" aria-label="Explore reflections">
         <div className="page-container">
-          <div className="ep-page-banner__inner">
-            <div className="ep-page-banner__copy">
-              <span className="ep-section-head__eyebrow">
-                Everyday Philosophy
-              </span>
-              <h1 className="ep-page-banner__title">{bannerTitle}</h1>
-              <p className="ep-page-banner__lead">
-                {activeTopicEntry?.description ||
-                  "Thoughts on life, written by people living it. Personal reflections, observations, and questions without easy answers."}
-              </p>
-            </div>
-
-            <div className="reading-room-controls">
-              <div className="folio-tabs" role="tablist" aria-label="Order writings">
-                {SORT_OPTIONS.map((opt) => (
+          <div className="ep-explore-shell">
+            {/* Left Sticky Theme Navigation */}
+            <aside className="ep-explore-left" aria-label="Browse by theme">
+              <div className="ep-explore-card">
+                <h2 className="ep-explore-card__title">Themes</h2>
+                <nav className="ep-explore-theme-list">
                   <button
-                    key={opt.value}
                     type="button"
-                    role="tab"
-                    aria-selected={activeSort === opt.value}
-                    className={`folio-tabs__link ${
-                      activeSort === opt.value ? "is-active" : ""
+                    className={`ep-explore-theme-btn ${
+                      !activeTopicSlug ? "is-active" : ""
                     }`}
-                    style={{ background: "transparent", border: 0, cursor: "pointer" }}
-                    onClick={() => updateExploreParams({ sort: opt.value, page: 1 })}
+                    onClick={() => updateExploreParams({ topic: "" })}
                   >
-                    {opt.label}
+                    <span>All Writings</span>
+                    <span className="ep-explore-theme-count">
+                      {totalAllThemes}
+                    </span>
                   </button>
-                ))}
+                  {CANONICAL_THEMES.map((theme) => {
+                    const count = themeCountMap.get(theme.slug) || 0;
+                    const isActive = activeTopicSlug === theme.slug;
+                    return (
+                      <button
+                        key={theme.slug}
+                        type="button"
+                        data-topic-tone={getTopicToneKey(theme.slug)}
+                        className={`ep-explore-theme-btn ${
+                          isActive ? "is-active" : ""
+                        }`}
+                        onClick={() =>
+                          updateExploreParams({ topic: theme.slug })
+                        }
+                      >
+                        <span>{theme.label}</span>
+                        <span className="ep-explore-theme-count">{count}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
               </div>
-              <Link
-                className="btn-editorial btn-editorial-primary"
-                to={
-                  user
-                    ? "/blog/add-new"
-                    : "/user/signup?next=%2Fblog%2Fadd-new"
-                }
-              >
-                Write
-              </Link>
-            </div>
-          </div>
+            </aside>
 
-          {topics.length > 0 && (
-            <nav className="ep-theme-rail" aria-label="Filter by theme">
-              <button
-                type="button"
-                className={`ep-theme-rail__link ${
-                  !activeTopicSlug ? "is-active" : ""
-                }`}
-                style={{ background: "transparent", border: 0, cursor: "pointer" }}
-                onClick={() => updateExploreParams({ topic: "", page: 1 })}
-              >
-                All Writings
-              </button>
-              {topics.slice(0, 10).map((item) => (
-                <button
-                  key={item.slug}
-                  type="button"
-                  data-topic-tone={getTopicToneKey(item.slug)}
-                  className={`ep-theme-rail__link ${
-                    activeTopicSlug === item.slug ? "is-active" : ""
-                  }`}
-                  style={{ background: "transparent", border: 0, cursor: "pointer" }}
-                  onClick={() => updateExploreParams({ topic: item.slug, page: 1 })}
-                >
-                  <span>{item.label}</span>
-                  <span className="ep-theme-rail__count">{item.count}</span>
-                </button>
-              ))}
-            </nav>
-          )}
-        </div>
-      </header>
+            {/* Center Vertical Feed */}
+            <div className="ep-explore-center">
+              <header className="ep-explore-header">
+                <div className="ep-explore-header__top">
+                  <div>
+                    <span className="ep-section-head__eyebrow">
+                      Everyday Philosophy
+                    </span>
+                    <h1 className="ep-explore-header__title">
+                      {activeTheme ? activeTheme.label : "Explore Writings"}
+                    </h1>
+                  </div>
+                  <Link
+                    className="btn-editorial btn-editorial-primary"
+                    to={writeHref}
+                  >
+                    Write
+                  </Link>
+                </div>
+                <p className="ep-explore-header__lead">
+                  {activeTheme
+                    ? activeTheme.description
+                    : "Thoughts on life, written by people living it. Browse essays, vote on what resonates, and join the conversation."}
+                </p>
+              </header>
 
-      <section className="ep-section" aria-label="Published writings">
-        <div className="page-container">
-          {error && (
-            <div className="editorial-alert editorial-alert--danger" role="alert">
-              {error}
-            </div>
-          )}
-
-          {loading ? (
-            <div className="ep-loading-state">Loading reflections…</div>
-          ) : posts.length === 0 ? (
-            <section className="empty-state">
-              <h2 className="empty-state__title">
-                {activeTopicLabel
-                  ? `No writings in “${activeTopicLabel}” yet`
-                  : "No writings published yet"}
-              </h2>
-              <p className="empty-state__description">
-                Be the first to share a reflection or observation on Everyday
-                Philosophy.
-              </p>
-              <div className="empty-state__actions">
-                <Link
-                  className="btn-editorial btn-editorial-primary"
-                  to={user ? "/blog/add-new" : "/user/signup?next=%2Fblog%2Fadd-new"}
-                >
-                  Start Writing
-                </Link>
-                {activeTopicLabel && (
+              {/* Mobile Horizontal Theme Switcher */}
+              <div className="ep-mobile-theme-bar" aria-label="Filter by theme">
+                <div className="ep-mobile-theme-chips">
                   <button
                     type="button"
-                    className="btn-editorial btn-editorial-secondary"
-                    onClick={() => updateExploreParams({ topic: "", page: 1 })}
+                    className={`topic-filter-chip ${
+                      !activeTopicSlug ? "is-active" : ""
+                    }`}
+                    onClick={() => updateExploreParams({ topic: "" })}
                   >
-                    View All Writings
+                    <span>All</span>
+                    <span className="topic-filter-chip__count">
+                      {totalAllThemes}
+                    </span>
                   </button>
-                )}
+                  {CANONICAL_THEMES.map((theme) => (
+                    <button
+                      key={theme.slug}
+                      type="button"
+                      data-topic-tone={getTopicToneKey(theme.slug)}
+                      className={`topic-filter-chip ${
+                        activeTopicSlug === theme.slug ? "is-active" : ""
+                      }`}
+                      onClick={() =>
+                        updateExploreParams({ topic: theme.slug })
+                      }
+                    >
+                      <span>{theme.label}</span>
+                      <span className="topic-filter-chip__count">
+                        {themeCountMap.get(theme.slug) || 0}
+                      </span>
+                    </button>
+                  ))}
+                </div>
               </div>
-            </section>
-          ) : (
-            <>
-              {leadStory && (
-                <article
-                  className="secondary-feature"
-                  data-story-card={leadStory._id}
-                >
-                  <div className="secondary-feature__content">
-                    <div className="story-meta">
-                      {leadStory.topic && leadStory.topicSlug && (
-                        <>
-                          <Link
-                            className="story-topic-link"
-                            data-topic-tone={getTopicToneKey(leadStory.topicSlug)}
-                            to={`/explore?topic=${encodeURIComponent(
-                              leadStory.topicSlug
-                            )}`}
-                          >
-                            {leadStory.topic}
-                          </Link>
-                          <span className="story-meta__sep" aria-hidden="true">
-                            &middot;
-                          </span>
-                        </>
-                      )}
-                      {formatShortDate(leadStory.createdAt) && (
-                        <time
-                          dateTime={new Date(leadStory.createdAt).toISOString()}
-                        >
-                          {formatShortDate(leadStory.createdAt)}
-                        </time>
-                      )}
-                      {estimateReadingTime(leadStory.body) && (
-                        <>
-                          <span className="story-meta__sep" aria-hidden="true">
-                            &middot;
-                          </span>
-                          <span>{estimateReadingTime(leadStory.body)}</span>
-                        </>
-                      )}
-                    </div>
 
-                    <h2 className="secondary-feature__title">
-                      <Link to={`/blog/${leadStory._id}`}>
-                        {leadStory.title}
-                      </Link>
-                    </h2>
-
-                    {getStoryExcerpt(leadStory, 210) && (
-                      <p className="secondary-feature__excerpt">
-                        {getStoryExcerpt(leadStory, 210)}
-                      </p>
+              {/* Search & Sort Controls */}
+              <div className="ep-explore-controls">
+                <div className="ep-explore-search">
+                  <div className="ep-explore-search__wrap">
+                    <Search
+                      className="ep-explore-search__icon"
+                      size={16}
+                      aria-hidden="true"
+                    />
+                    <label htmlFor="explore-live-search" className="sr-only">
+                      Search writings by title, keyword, or author
+                    </label>
+                    <input
+                      id="explore-live-search"
+                      type="search"
+                      className="ep-explore-search__input"
+                      value={searchInput}
+                      onChange={(e) => setSearchInput(e.target.value)}
+                      placeholder="Search reflections, questions, or authors…"
+                      autoComplete="off"
+                    />
+                    {searchInput && (
+                      <button
+                        type="button"
+                        className="ep-explore-search__clear"
+                        aria-label="Clear search"
+                        onClick={() => {
+                          setSearchInput("");
+                          updateExploreParams({ q: "" });
+                        }}
+                      >
+                        <X size={15} />
+                      </button>
                     )}
+                  </div>
+                </div>
 
-                    <div className="secondary-feature__footer">
-                      <div className="author-byline">
-                        <img
-                          className="author-byline__avatar"
-                          src={
-                            leadStory.createdBy?.profileImageURL ||
-                            "/images/default.png"
-                          }
-                          alt={
-                            leadStory.createdBy?.fullName ||
-                            "Everyday Philosophy"
-                          }
-                          width={30}
-                          height={30}
-                          referrerPolicy="no-referrer"
-                        />
-                        {leadStory.createdBy?._id ? (
-                          <Link
-                            className="author-byline__name author-byline__link"
-                            to={`/user/profile/${leadStory.createdBy._id}`}
-                          >
-                            {leadStory.createdBy.fullName}
-                          </Link>
-                        ) : (
-                          <span className="author-byline__name">
-                            Everyday Philosophy
-                          </span>
-                        )}
-                      </div>
-
-                      <VoteAndBookmarkActions
-                        story={leadStory}
-                        variant="card"
-                        onStoryUpdated={(patch) =>
-                          handleStoryUpdated(leadStory._id, patch)
+                <div className="ep-explore-sort-bar">
+                  <div
+                    className="ep-sort-tabs"
+                    role="tablist"
+                    aria-label="Sort writings"
+                  >
+                    {SORT_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="tab"
+                        aria-selected={activeSort === opt.value}
+                        className={`ep-sort-tab ${
+                          activeSort === opt.value ? "is-active" : ""
+                        }`}
+                        onClick={() =>
+                          updateExploreParams({ sort: opt.value })
                         }
-                      />
-                    </div>
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
                   </div>
 
-                  <Link
-                    className="secondary-feature__media-link"
-                    to={`/blog/${leadStory._id}`}
-                    aria-label={`Read ${leadStory.title}`}
-                  >
-                    <div className="ep-plate">
-                      <div
-                        className={`story-media-frame secondary-feature__frame ${
-                          leadStory.coverImageURL ? "" : "is-fallback"
-                        }`}
-                      >
-                        {leadStory.coverImageURL && (
-                          <img
-                            className="story-media-frame__img"
-                            src={leadStory.coverImageURL}
-                            alt={leadStory.coverImageAlt || leadStory.title}
-                            referrerPolicy="no-referrer"
-                          />
-                        )}
-                        <div
-                          className="story-media-frame__fallback"
-                          aria-hidden="true"
-                        >
-                          <span className="story-media-frame__monogram">
-                            {getMonogram(leadStory.title)}
-                          </span>
-                          <span className="story-media-frame__caption">
-                            Everyday Philosophy
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </Link>
-                </article>
-              )}
+                  <span className="ep-explore-theme-count">
+                    {totalCount} {totalCount === 1 ? "writing" : "writings"}
+                  </span>
+                </div>
 
-              {gridStories.length > 0 && (
-                <div className="reading-grid" data-grid-layout={gridLayout}>
-                  {gridStories.map((story) => (
-                    <StoryCard
-                      key={story._id}
-                      story={story}
-                      showAuthor
-                      onStoryUpdated={handleStoryUpdated}
-                    />
-                  ))}
+                {hasActiveFilter && (
+                  <div className="ep-active-filter-row">
+                    <span>
+                      Showing{" "}
+                      {activeTheme ? (
+                        <strong>{activeTheme.label}</strong>
+                      ) : (
+                        "all themes"
+                      )}
+                      {urlQuery.trim() ? (
+                        <>
+                          {" "}
+                          matching <strong>&ldquo;{urlQuery.trim()}&rdquo;</strong>
+                        </>
+                      ) : null}
+                    </span>
+                    <button
+                      type="button"
+                      className="ep-reset-filter-btn"
+                      onClick={() => {
+                        setSearchInput("");
+                        updateExploreParams({ topic: "", q: "" });
+                      }}
+                    >
+                      Clear filters
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {error && (
+                <div
+                  className="editorial-alert editorial-alert--danger"
+                  role="alert"
+                >
+                  {error}
                 </div>
               )}
 
-              {totalPages > 1 && (
-                <nav className="ep-pagination" aria-label="Pagination">
-                  <span className="ep-pagination__info">
-                    Page {currentPage} of {totalPages} &middot; {totalCount}{" "}
-                    {totalCount === 1 ? "writing" : "writings"}
-                  </span>
-                  <div className="ep-pagination__actions">
-                    <button
-                      type="button"
-                      className="btn-editorial btn-editorial-secondary btn-editorial-sm"
-                      disabled={currentPage <= 1}
-                      onClick={() =>
-                        updateExploreParams({ page: currentPage - 1 })
-                      }
+              {loading ? (
+                <div className="ep-loading-state">Loading reflections…</div>
+              ) : posts.length === 0 ? (
+                <section className="empty-state">
+                  <h2 className="empty-state__title">
+                    {urlQuery.trim()
+                      ? `No writings matched “${urlQuery.trim()}”`
+                      : activeTheme
+                        ? `No writings in ${activeTheme.label} yet`
+                        : "No writings published yet"}
+                  </h2>
+                  <p className="empty-state__description">
+                    {hasActiveFilter
+                      ? "Try clearing your filters or search terms, or write the first reflection on this topic."
+                      : "Be the first writer to share a reflection with the community."}
+                  </p>
+                  <div className="empty-state__actions">
+                    {hasActiveFilter && (
+                      <button
+                        type="button"
+                        className="btn-editorial btn-editorial-secondary"
+                        onClick={() => {
+                          setSearchInput("");
+                          updateExploreParams({ topic: "", q: "" });
+                        }}
+                      >
+                        View All Writings
+                      </button>
+                    )}
+                    <Link
+                      className="btn-editorial btn-editorial-primary"
+                      to={writeHref}
                     >
-                      &larr; Previous
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-editorial btn-editorial-secondary btn-editorial-sm"
-                      disabled={currentPage >= totalPages}
-                      onClick={() =>
-                        updateExploreParams({ page: currentPage + 1 })
-                      }
-                    >
-                      Next &rarr;
-                    </button>
+                      Start Writing
+                    </Link>
                   </div>
-                </nav>
+                </section>
+              ) : (
+                <>
+                  <div className="ep-feed-list">
+                    {posts.map((story) => (
+                      <FeedEntryCard
+                        key={story._id}
+                        story={story}
+                        showAuthor
+                        headingLevel="h2"
+                        onStoryUpdated={handleStoryUpdated}
+                      />
+                    ))}
+                  </div>
+
+                  {/* Reddit-style endless scroll sentinel & status */}
+                  <div
+                    ref={sentinelRef}
+                    className="ep-feed-sentinel"
+                    aria-live="polite"
+                  >
+                    {loadingMore ? (
+                      <div className="ep-feed-loader">
+                        <span
+                          className="ep-feed-loader__spinner"
+                          aria-hidden="true"
+                        />
+                        <span>Loading more reflections…</span>
+                      </div>
+                    ) : loadMoreError ? (
+                      <div className="ep-feed-loader ep-feed-loader--error">
+                        <span>{loadMoreError}</span>
+                        <button
+                          type="button"
+                          className="btn-editorial btn-editorial-secondary btn-editorial-sm"
+                          onClick={loadNextBatch}
+                        >
+                          Try again
+                        </button>
+                      </div>
+                    ) : !hasMore ? (
+                      <p className="ep-feed-end">
+                        You&rsquo;ve reached the end &middot; {posts.length}{" "}
+                        {posts.length === 1 ? "writing" : "writings"} shown
+                      </p>
+                    ) : null}
+                  </div>
+                </>
               )}
-            </>
-          )}
+            </div>
+
+            {/* Right Sticky Discovery Sidebar */}
+            <aside className="ep-explore-right" aria-label="Highlights">
+              {popularThemes.length > 0 && (
+                <div className="ep-explore-card">
+                  <h2 className="ep-explore-card__title">Popular Themes</h2>
+                  <div className="ep-sidebar-list">
+                    {popularThemes.slice(0, 4).map((theme) => (
+                      <button
+                        key={theme.slug}
+                        type="button"
+                        className="ep-sidebar-item"
+                        onClick={() =>
+                          updateExploreParams({ topic: theme.slug })
+                        }
+                        style={{
+                          background: "transparent",
+                          border: 0,
+                          borderBottom: "1px solid var(--color-border)",
+                          textAlign: "left",
+                          cursor: "pointer",
+                          width: "100%",
+                          paddingInline: 0,
+                        }}
+                      >
+                        <span className="ep-sidebar-item__title">
+                          {theme.label}
+                        </span>
+                        <span className="ep-sidebar-item__meta">
+                          {theme.count} {theme.count === 1 ? "essay" : "essays"}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {featuredPosts.length > 0 && (
+                <div className="ep-explore-card">
+                  <h2 className="ep-explore-card__title">Featured Writings</h2>
+                  <div className="ep-sidebar-list">
+                    {featuredPosts.slice(0, 3).map((item) => (
+                      <Link
+                        key={item._id}
+                        className="ep-sidebar-item"
+                        to={`/blog/${item._id}`}
+                      >
+                        <span className="ep-sidebar-item__title">
+                          {item.title}
+                        </span>
+                        <span className="ep-sidebar-item__meta">
+                          {getPostAuthorDisplayName(item)} &middot;{" "}
+                          {item.score >= 0 ? `+${item.score}` : item.score}{" "}
+                          score &middot; {item.commentCount}{" "}
+                          {item.commentCount === 1 ? "comment" : "comments"}
+                        </span>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="ep-explore-card">
+                <h2 className="ep-explore-card__title">
+                  About Everyday Philosophy
+                </h2>
+                <p className="ep-explore-header__lead">
+                  An editorial space where writing comes first. Share honest
+                  reflections under your real name or a pen name.
+                </p>
+                <div style={{ marginTop: "0.85rem" }}>
+                  <Link
+                    className="btn-editorial btn-editorial-primary btn-editorial-sm"
+                    to={writeHref}
+                  >
+                    Write an Essay
+                  </Link>
+                </div>
+              </div>
+            </aside>
+          </div>
         </div>
       </section>
-
-      {authors.length >= 2 && (
-        <section className="ep-section" aria-labelledby="writers-heading">
-          <div className="page-container">
-            <div className="ep-section-head">
-              <div className="ep-section-head__group">
-                <span className="ep-section-head__eyebrow">
-                  Community Voices
-                </span>
-                <h2 className="ep-section-head__title" id="writers-heading">
-                  Writers shaping this journal
-                </h2>
-              </div>
-            </div>
-
-            <div className="writers-directory">
-              {authors.map((author) => (
-                <Link
-                  className="writer-row"
-                  key={author._id}
-                  to={`/user/profile/${author._id}`}
-                >
-                  <img
-                    className="writer-row__avatar"
-                    src={author.profileImageURL}
-                    alt={author.fullName}
-                    width={48}
-                    height={48}
-                    referrerPolicy="no-referrer"
-                  />
-                  <div className="writer-row__info">
-                    <span className="writer-row__role">
-                      {author.isEditorialAccount
-                        ? "Editorial Desk"
-                        : "Community Writer"}
-                    </span>
-                    <span className="writer-row__name">{author.fullName}</span>
-                    <span className="writer-row__meta">
-                      {author.storyCount}{" "}
-                      {author.storyCount === 1 ? "essay" : "essays"}
-                    </span>
-                  </div>
-                  <span className="writer-row__arrow" aria-hidden="true">
-                    &rarr;
-                  </span>
-                </Link>
-              ))}
-            </div>
-          </div>
-        </section>
-      )}
     </main>
   );
 }

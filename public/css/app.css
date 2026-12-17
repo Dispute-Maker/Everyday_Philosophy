@@ -4,43 +4,43 @@
 
 :root,
 [data-theme="light"] {
-  /* Color Palette — Inspired by Silkscreen Butter Cream, Jet Ink & Signal Vermilion */
-  --color-bg: #fdf1ce;
-  --color-surface: #fef6de;
-  --color-surface-subtle: #f5e5b8;
-  --color-surface-hover: #eed9a2;
-  --color-header-bg: rgba(253, 241, 206, 0.94);
-  --color-backdrop: rgba(11, 10, 9, 0.48);
+  /* Color Palette — Warm Editorial Parchment, Dark Warm-Brown & Muted Terracotta */
+  --color-bg: #faf6ed;
+  --color-surface: #fffdf7;
+  --color-surface-subtle: #f3ecdd;
+  --color-surface-hover: #eae0cc;
+  --color-header-bg: rgba(250, 246, 237, 0.94);
+  --color-backdrop: rgba(38, 29, 23, 0.48);
 
   /* Typography Colors */
-  --color-text: #0b0a09;
-  --color-text-secondary: #2e2b25;
-  --color-text-muted: #625c4f;
+  --color-text: #261d17;
+  --color-text-secondary: #4a3e35;
+  --color-text-muted: #5e5248;
 
   /* Hairline Rules & Printmaker Accents */
-  --color-border: rgba(11, 10, 9, 0.14);
-  --color-border-strong: rgba(11, 10, 9, 0.28);
-  --color-olive: #5e574a;
-  --color-olive-ink: #464137;
-  --color-ochre: #c27816;
-  --color-ochre-ink: #8a510c;
-  --color-vermilion: #e5391b;
-  --color-cobalt: #0b0a09;
+  --color-border: #e4dacb;
+  --color-border-strong: #cfc1ad;
+  --color-olive: #5e5248;
+  --color-olive-ink: #473d35;
+  --color-ochre: #b57229;
+  --color-ochre-ink: #824e15;
+  --color-vermilion: #b5563b;
+  --color-cobalt: #261d17;
 
   /* Brand & Interactive Colors */
-  --color-primary: #0b0a09;
-  --color-primary-hover: #26231e;
-  --color-primary-contrast: #fdf1ce;
+  --color-primary: #261d17;
+  --color-primary-hover: #3d2f26;
+  --color-primary-contrast: #faf6ed;
 
-  --color-secondary: #4a453b;
-  --color-secondary-hover: #0b0a09;
+  --color-secondary: #5e5248;
+  --color-secondary-hover: #261d17;
 
-  --color-accent: #e5391b;
-  --color-accent-hover: #c32b11;
-  --color-accent-subtle: rgba(229, 57, 27, 0.11);
+  --color-accent: #b5563b;
+  --color-accent-hover: #97442d;
+  --color-accent-subtle: rgba(181, 86, 59, 0.11);
 
   /* Semantic Status Colors */
-  --color-danger: #b42318;
+  --color-danger: #a8281c;
   --color-danger-bg: #fceae6;
   --color-danger-border: #e7b5ac;
 
@@ -48,22 +48,21 @@
   --color-success-bg: #ebf3e6;
   --color-success-border: #bad0b5;
 
-  --color-warning: #8a510c;
+  --color-warning: #824e15;
   --color-warning-bg: #f9ebd0;
   --color-warning-border: #dfbe84;
 
-  --color-info: #2e2b25;
-  --color-info-bg: #f4e6be;
-  --color-info-border: #d7c492;
+  --color-info: #3d332b;
+  --color-info-bg: #f3ecdd;
+  --color-info-border: #d8cbb8;
 
-  /* Typography — Expressive Cursive-Serif Identity + Readable Standard Sans */
-  --font-serif: "Fraunces", Georgia, "Times New Roman", serif;
-  --font-cursive: var(--font-serif);
-  --font-display: var(--font-serif);
-  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  /* Typography — Standard System Fonts Across Headings, Reading & UI */
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-serif: var(--font-sans);
+  --font-display: var(--font-sans);
   --font-reading: var(--font-sans);
   --font-ui: var(--font-sans);
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
   --text-xs: 0.75rem;      /* 12px */
   --text-sm: 0.875rem;     /* 14px */
@@ -256,8 +255,8 @@ h6 {
   text-wrap: balance;
 }
 
-.font-cursive {
-  font-family: var(--font-cursive);
+.font-editorial-serif {
+  font-family: var(--font-serif);
 }
 
 .font-reading {
@@ -1378,7 +1377,7 @@ input[type="file"].form-control::file-selector-button:hover {
 
 .home-section__title {
   margin: 0;
-  font-family: var(--font-cursive);
+  font-family: var(--font-serif);
   font-size: clamp(1.65rem, 2.8vw, 2.25rem);
   font-weight: 500;
   font-variation-settings: "opsz" 72, "SOFT" 20;
@@ -1805,10 +1804,10 @@ input[type="file"].form-control::file-selector-button:hover {
 
 .site-footer__tagline {
   margin: 0;
-  max-width: 38ch;
-  font-family: var(--font-serif);
-  font-style: italic;
+  max-width: 42ch;
+  font-family: var(--font-sans);
   font-size: var(--text-sm);
+  line-height: 1.6;
   color: var(--color-text-muted);
 }
 
@@ -2104,14 +2103,15 @@ input[type="file"].form-control::file-selector-button:hover {
 
 .article-prose blockquote {
   margin: 2.1em 0;
-  padding: var(--space-5) 0;
+  padding: var(--space-5) var(--space-5);
+  border-left: 3px solid var(--color-accent);
   border-top: 1px solid var(--color-border);
   border-bottom: 1px solid var(--color-border);
-  font-family: var(--font-cursive);
-  font-style: italic;
-  font-size: clamp(1.15rem, 1.8vw, 1.38rem);
-  line-height: 1.58;
-  color: var(--color-text-secondary);
+  background-color: var(--color-surface);
+  font-family: var(--font-serif);
+  font-size: clamp(1.12rem, 1.65vw, 1.32rem);
+  line-height: 1.62;
+  color: var(--color-text);
 }
 
 .article-prose img {
@@ -2839,7 +2839,6 @@ input[type="file"].form-control::file-selector-button:hover {
 
 .studio-preview__title.is-placeholder {
   color: var(--color-text-muted);
-  font-style: italic;
 }
 
 .studio-preview__byline {
@@ -2859,7 +2858,6 @@ input[type="file"].form-control::file-selector-button:hover {
 
 .studio-preview__empty {
   color: var(--color-text-muted);
-  font-style: italic;
 }
 
 @media (max-width: 639px) {
@@ -4100,10 +4098,9 @@ input[type="file"].form-control::file-selector-button:hover {
 
 .publication-masthead__motto {
   margin: 0;
-  font-family: var(--font-serif);
-  font-style: italic;
+  font-family: var(--font-sans);
   font-size: clamp(0.95rem, 1.25vw, 1.0625rem);
-  font-weight: 400;
+  font-weight: 500;
   color: var(--color-text-secondary);
 }
 
@@ -4815,7 +4812,7 @@ input[type="file"].form-control::file-selector-button:hover {
 }
 
 .closing-invitation__title em {
-  font-style: italic;
+  font-style: normal;
   color: var(--color-accent);
 }
 
@@ -4839,12 +4836,12 @@ input[type="file"].form-control::file-selector-button:hover {
    ========================================================================== */
 
 .article-header__title {
-  font-family: var(--font-reading);
-  font-weight: 700;
-  font-variation-settings: normal;
-  font-size: clamp(1.85rem, 3.8vw, 2.85rem);
-  line-height: 1.16;
-  letter-spacing: -0.028em;
+  font-family: var(--font-serif);
+  font-weight: 600;
+  font-variation-settings: "opsz" 72, "SOFT" 20;
+  font-size: clamp(1.9rem, 3.8vw, 2.85rem);
+  line-height: 1.14;
+  letter-spacing: -0.025em;
 }
 
 .article-cover__frame {
@@ -4854,33 +4851,33 @@ input[type="file"].form-control::file-selector-button:hover {
 }
 
 .article-prose {
-  max-width: 65ch;
+  max-width: 66ch;
   margin-inline: auto;
   font-family: var(--font-reading);
   font-size: clamp(1.03125rem, 1.1vw, 1.125rem);
-  line-height: 1.78;
+  line-height: 1.8;
 }
 
 .article-prose__lead {
   font-size: clamp(1.09375rem, 1.22vw, 1.1875rem);
-  line-height: 1.75;
+  line-height: 1.76;
 }
 
 .article-prose > p.article-prose__lead::first-letter {
   float: left;
-  font-family: var(--font-cursive);
-  font-size: 3.6rem;
-  font-weight: 500;
+  font-family: var(--font-serif);
+  font-size: 3.5rem;
+  font-weight: 600;
   line-height: 0.82;
   padding: 0.16rem 0.65rem 0.06rem 0;
   color: var(--color-accent);
 }
 
 .article-prose__heading {
-  font-family: var(--font-reading);
-  font-size: clamp(1.32rem, 2vw, 1.65rem);
-  font-weight: 700;
-  line-height: 1.28;
+  font-family: var(--font-serif);
+  font-size: clamp(1.35rem, 2vw, 1.65rem);
+  font-weight: 600;
+  line-height: 1.26;
   letter-spacing: -0.02em;
   margin: 2.15em 0 0.65em;
   color: var(--color-text);
@@ -4888,14 +4885,15 @@ input[type="file"].form-control::file-selector-button:hover {
 
 .article-prose__pullquote {
   margin: 2.25em 0;
-  padding: var(--space-6) 0;
+  padding: var(--space-5) var(--space-6);
+  border-left: 3px solid var(--color-accent);
   border-top: 1px solid var(--color-border-strong);
   border-bottom: 1px solid var(--color-border-strong);
-  font-family: var(--font-cursive);
-  font-style: italic;
+  background-color: var(--color-surface);
+  font-family: var(--font-serif);
   font-weight: 400;
-  font-size: clamp(1.22rem, 1.9vw, 1.48rem);
-  line-height: 1.56;
+  font-size: clamp(1.18rem, 1.8vw, 1.42rem);
+  line-height: 1.58;
   color: var(--color-text);
 }
 
@@ -5110,7 +5108,7 @@ input[type="file"].form-control::file-selector-button:hover {
 }
 
 .ep-opening__headline em {
-  font-style: italic;
+  font-style: normal;
   color: var(--color-accent);
 }
 
@@ -5161,8 +5159,8 @@ input[type="file"].form-control::file-selector-button:hover {
 }
 
 .ep-opening__caption-plate {
-  font-family: var(--font-serif);
-  font-style: italic;
+  font-family: var(--font-sans);
+  font-weight: 500;
   color: var(--color-text-secondary);
 }
 
@@ -5302,8 +5300,7 @@ input[type="file"].form-control::file-selector-button:hover {
   margin: 0;
   font-family: var(--font-serif);
   font-size: clamp(1.35rem, 2.1vw, 1.75rem);
-  font-weight: 400;
-  font-style: italic;
+  font-weight: 500;
   line-height: 1.24;
   letter-spacing: -0.02em;
   color: var(--color-text);
@@ -5537,9 +5534,9 @@ input[type="file"].form-control::file-selector-button:hover {
 }
 
 .ep-branch-cell__code {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: 0.85rem;
-  font-style: italic;
+  font-weight: 600;
   color: var(--color-ochre-ink);
 }
 
@@ -5717,8 +5714,7 @@ input[type="file"].form-control::file-selector-button:hover {
 /* Museum Artwork Caption on Article Reading Page */
 .ep-article-figure-caption {
   margin-top: var(--space-3);
-  font-family: var(--font-serif);
-  font-style: italic;
+  font-family: var(--font-sans);
   font-size: 0.875rem;
   line-height: 1.55;
   color: var(--color-text-muted);
@@ -5776,16 +5772,41 @@ body.home-poster-page .site-header {
 
 /* Full-Viewport Dynamic Art-Poster Hero — Artwork Covers the Entire Page */
 .ep-poster-hero {
+  --color-bg: #fdf1ce;
+  --color-surface: #fef6de;
+  --color-text: #0b0a09;
+  --color-text-secondary: #2e2b25;
+  --color-text-muted: #5a5244;
+  --color-accent: #e5391b;
+  --color-border: rgba(11, 10, 9, 0.14);
+  --color-border-strong: rgba(11, 10, 9, 0.28);
+
   position: relative;
   width: 100%;
   min-height: calc(100svh - var(--nav-height));
-  background-color: var(--color-bg);
+  background: linear-gradient(
+    180deg,
+    #fdf1ce 0%,
+    #fdf1ce 64%,
+    #faf4de 82%,
+    #f7faf8 100%
+  );
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   padding-block: 0 clamp(1.25rem, 3vh, 2.25rem);
   overflow: hidden;
   isolation: isolate;
+}
+
+[data-theme="dark"] .ep-poster-hero {
+  background: linear-gradient(
+    180deg,
+    #fdf1ce 0%,
+    #fdf1ce 62%,
+    #6e6a59 84%,
+    #131815 100%
+  );
 }
 
 @media (min-width: 781px) {
@@ -5848,8 +5869,7 @@ body.home-poster-page .site-header {
 .ep-poster-marginalia__center {
   text-align: center;
   font-family: var(--font-serif);
-  font-style: italic;
-  font-weight: 400;
+  font-weight: 500;
   font-size: clamp(1.8rem, 3.2vw, 2.75rem);
   letter-spacing: -0.02em;
   line-height: 1;
@@ -5873,8 +5893,7 @@ body.home-poster-page .site-header {
 }
 
 .ep-poster-marginalia__note {
-  font-family: var(--font-serif);
-  font-style: italic;
+  font-family: var(--font-sans);
   color: var(--color-text-muted);
   font-size: 0.78rem;
 }
@@ -6041,7 +6060,7 @@ body.home-poster-page .site-header {
 }
 
 .ep-poster-statement__headline em {
-  font-style: italic;
+  font-style: normal;
   color: var(--color-accent);
 }
 
@@ -6145,8 +6164,8 @@ body.home-poster-page .site-header {
 }
 
 .ep-plate-switcher__num {
-  font-family: var(--font-serif);
-  font-style: italic;
+  font-family: var(--font-sans);
+  font-weight: 600;
   font-size: 0.85rem;
   color: var(--color-accent);
   font-variant-numeric: tabular-nums;
@@ -6161,7 +6180,6 @@ body.home-poster-page .site-header {
 
 .ep-poster-glyph {
   font-family: var(--font-serif);
-  font-style: italic;
   color: var(--color-text-secondary);
 }
 
@@ -6267,7 +6285,7 @@ body.home-poster-page .site-header {
   }
 }
 
-/* Full-Width Editorial Intro Card Anchored Cleanly Below the Character */
+/* Open Book-Page Intro Card Anchored Cleanly Below the Character */
 .ep-hero-copy {
   position: relative;
   z-index: 4;
@@ -6275,14 +6293,138 @@ body.home-poster-page .site-header {
   width: 100%;
   max-width: none;
   margin-inline: 0;
-  padding: clamp(1.25rem, 2.5vw, 1.9rem) clamp(1.25rem, 3vw, 2.5rem);
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
+  padding: clamp(1.5rem, 2.7vw, 2.15rem) clamp(1.75rem, 4vw, 3.25rem);
+  background-color: #fffdf6;
+  background-image: linear-gradient(180deg, #fffdf8 0%, #fcf6e7 100%);
+  border: 1px solid rgba(38, 66, 52, 0.08);
+  border-radius: 5px 14px 10px 5px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    inset 0 -1px 0 rgba(38, 66, 52, 0.05),
+    0 3px 0 -1px #f6edd4,
+    0 4px 0 -1px rgba(38, 66, 52, 0.08),
+    0 7px 0 -2px #efe4c6,
+    0 8px 0 -2px rgba(38, 66, 52, 0.06),
+    0 16px 34px rgba(38, 66, 52, 0.07);
   text-align: center;
+  transition:
+    box-shadow var(--transition-base),
+    background-color var(--transition-base);
+}
+
+/* Woven terracotta bookmark ribbon tail peeking gently from the spine */
+.ep-hero-copy::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -14px;
+  transform: translateX(-50%);
+  width: 14px;
+  height: 18px;
+  background: linear-gradient(180deg, #cf3418 0%, var(--color-accent) 100%);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%);
+  opacity: 0.88;
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* Subtle folded book-page dog-ear at the top-right corner */
+.ep-hero-copy::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 24px;
+  height: 24px;
+  border-top-right-radius: 14px;
+  border-bottom-left-radius: 8px;
+  background: linear-gradient(
+    225deg,
+    #f6ebd0 48%,
+    rgba(220, 206, 173, 0.72) 50%,
+    rgba(255, 253, 246, 0.96) 53%
+  );
+  box-shadow: -2px 2px 6px rgba(38, 66, 52, 0.06);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.ep-hero-copy__frame {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  color: var(--color-text);
+}
+
+.ep-hero-copy__edge {
+  position: absolute;
+  display: block;
+  opacity: 0.9;
+}
+
+.ep-hero-copy__edge--top {
+  top: 6px;
+  left: 24px;
+  right: 24px;
+  width: calc(100% - 48px);
+  height: 12px;
+}
+
+.ep-hero-copy__edge--bottom {
+  bottom: 6px;
+  left: 24px;
+  right: 24px;
+  width: calc(100% - 48px);
+  height: 12px;
+}
+
+.ep-hero-copy__corner {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  display: block;
+  opacity: 0.7;
+}
+
+.ep-hero-copy__corner--tl {
+  top: 5px;
+  left: 5px;
+}
+
+.ep-hero-copy__corner--tr {
+  top: 5px;
+  right: 5px;
+}
+
+.ep-hero-copy__corner--bl {
+  bottom: 5px;
+  left: 5px;
+}
+
+.ep-hero-copy__corner--br {
+  bottom: 5px;
+  right: 5px;
+}
+
+.ep-hero-copy__crest {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 0.5rem;
+  background-color: transparent;
+  line-height: 0;
+}
+
+.ep-hero-copy__crest--top {
+  top: 6px;
 }
 
 .ep-hero-copy__lead {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -6292,19 +6434,36 @@ body.home-poster-page .site-header {
 
 .ep-hero-copy__title {
   margin: 0;
-  font-family: var(--font-cursive);
-  font-weight: 400;
-  font-variation-settings: "opsz" 144, "SOFT" 20;
-  font-size: clamp(1.65rem, 2.85vw, 2.55rem);
-  line-height: 1.14;
-  letter-spacing: -0.028em;
+  font-family: var(--font-reading);
+  font-weight: 700;
+  font-size: clamp(1.5rem, 2.5vw, 2.25rem);
+  line-height: 1.2;
+  letter-spacing: -0.025em;
   color: var(--color-text);
   text-wrap: balance;
 }
 
 .ep-hero-copy__title em {
-  font-style: italic;
-  color: var(--color-accent);
+  font-style: normal;
+  color: var(--color-text);
+}
+
+.ep-hero-copy__subtitle {
+  margin: 0.1rem 0 0;
+  max-width: none;
+  font-family: var(--font-reading);
+  font-size: clamp(0.76rem, 1.02vw, 0.96875rem);
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+@media (max-width: 720px) {
+  .ep-hero-copy__subtitle {
+    white-space: normal;
+    text-wrap: balance;
+  }
 }
 
 /* Creative Woodcut Navigation Portals Flanking the Homepage Hero */
@@ -6318,24 +6477,43 @@ body.home-poster-page .site-header {
 }
 
 .ep-poster-portal {
-  position: absolute;
+  position: relative;
   pointer-events: auto;
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 0.45rem;
-  width: clamp(10rem, 15.5vw, 14.5rem);
-  padding: 0.65rem 0.6rem;
+  gap: 0.5rem;
+  width: clamp(10.5rem, 16vw, 15rem);
+  padding: 0.85rem 0.75rem 0.75rem;
   color: var(--color-text);
   text-decoration: none;
-  border-radius: var(--radius-md);
-  transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1), color 200ms ease;
+  border-radius: 16px;
+  border: 1px solid rgba(38, 66, 52, 0.12);
+  background: radial-gradient(
+    circle at 50% 38%,
+    rgba(255, 253, 246, 0.88) 0%,
+    rgba(253, 241, 206, 0.25) 100%
+  );
+  box-shadow: 0 6px 20px rgba(38, 66, 52, 0.05);
+  transition:
+    transform 260ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 220ms ease,
+    background 220ms ease,
+    box-shadow 260ms cubic-bezier(0.16, 1, 0.3, 1),
+    color 200ms ease;
 }
 
 .ep-poster-portal:hover {
   color: var(--color-text);
   text-decoration: none;
+  border-color: rgba(38, 66, 52, 0.32);
+  background: radial-gradient(
+    circle at 50% 38%,
+    rgba(255, 254, 249, 0.96) 0%,
+    rgba(237, 243, 240, 0.55) 100%
+  );
+  box-shadow: 0 12px 28px rgba(38, 66, 52, 0.11);
 }
 
 .ep-poster-portal:focus-visible {
@@ -6345,6 +6523,7 @@ body.home-poster-page .site-header {
 
 /* Left portal: balanced beside the character's waving hand, clear above intro card */
 .ep-poster-portal--explore {
+  position: absolute;
   left: clamp(1rem, 4.2vw, 4.5rem);
   top: 37%;
   bottom: auto;
@@ -6358,6 +6537,7 @@ body.home-poster-page .site-header {
 
 /* Right portal: staggered gently opposite Explore, clear above intro card */
 .ep-poster-portal--write {
+  position: absolute;
   right: clamp(1rem, 4.2vw, 4.5rem);
   top: 42%;
   bottom: auto;
@@ -6466,6 +6646,23 @@ body.home-poster-page .site-header {
   transform: scale(1.25);
 }
 
+.ep-portal-svg__birds,
+.ep-portal-svg__thought-flight {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 360ms cubic-bezier(0.16, 1, 0.3, 1), opacity 260ms ease;
+}
+
+.ep-poster-portal--explore:hover .ep-portal-svg__birds,
+.ep-poster-portal--explore:focus-visible .ep-portal-svg__birds {
+  transform: translate(3px, -4px);
+}
+
+.ep-poster-portal--write:hover .ep-portal-svg__thought-flight,
+.ep-poster-portal--write:focus-visible .ep-portal-svg__thought-flight {
+  transform: translate(-3px, -5px) scale(1.04);
+}
+
 .ep-poster-portal--write:hover .ep-portal-svg__script,
 .ep-poster-portal--write:focus-visible .ep-portal-svg__script {
   stroke-dashoffset: 0;
@@ -6480,12 +6677,12 @@ body.home-poster-page .site-header {
 }
 
 .ep-poster-portal__title {
-  font-family: var(--font-serif);
-  font-style: italic;
-  font-weight: 500;
-  font-size: clamp(1.45rem, 2.1vw, 1.95rem);
-  line-height: 1.05;
-  letter-spacing: -0.024em;
+  font-family: var(--font-reading);
+  font-style: normal;
+  font-weight: 700;
+  font-size: clamp(1.3rem, 1.85vw, 1.7rem);
+  line-height: 1.12;
+  letter-spacing: -0.02em;
   color: var(--color-text);
   transition: color 200ms ease;
 }
@@ -6615,7 +6812,7 @@ body.home-poster-page .site-header {
   }
 
   .ep-poster-portal__title {
-    font-size: 1.35rem;
+    font-size: 1.2rem;
   }
 
   .ep-poster-portal__caption {
@@ -6635,10 +6832,12 @@ body.home-poster-page .site-header {
   .ep-portal-svg__lantern,
   .ep-portal-svg__flame,
   .ep-portal-svg__rays,
+  .ep-portal-svg__birds,
   .ep-portal-svg__book,
   .ep-portal-svg__bookmark,
   .ep-portal-svg__quill,
   .ep-portal-svg__drop,
+  .ep-portal-svg__thought-flight,
   .ep-portal-svg__script,
   .ep-poster-portal__rule {
     transition: none;
@@ -6727,10 +6926,9 @@ body.home-poster-page .site-header {
 .author-bio {
   margin: 0.35rem 0 0;
   max-width: 56ch;
-  font-family: var(--font-cursive);
-  font-style: italic;
+  font-family: var(--font-sans);
   font-size: var(--text-base);
-  line-height: 1.55;
+  line-height: 1.62;
   color: var(--color-text-secondary);
 }
 
@@ -6854,7 +7052,6 @@ body.home-poster-page .site-header {
 }
 
 .writing-row__excerpt--empty {
-  font-style: italic;
   color: var(--color-text-muted);
 }
 
@@ -6929,166 +7126,166 @@ body.home-poster-page .site-header {
   --env-card-bg: var(--color-surface);
 }
 
-/* 1. Explore / Feed / Search — Warm Ivory, Soft Parchment & Earthy Accents */
+/* 1. Explore / Feed / Search — Warm Editorial Parchment & Muted Terracotta */
 body[data-page-theme="explore"] {
-  --color-bg: #f7f3ea;
-  --color-surface: #fcfaf4;
-  --color-surface-subtle: #ece5d4;
-  --color-surface-hover: #e2d9c2;
-  --color-header-bg: rgba(247, 243, 234, 0.94);
+  --color-bg: #faf6ed;
+  --color-surface: #fffdf7;
+  --color-surface-subtle: #f3ecdd;
+  --color-surface-hover: #eae0cc;
+  --color-header-bg: rgba(250, 246, 237, 0.94);
 
-  --color-text: #1c1a16;
-  --color-text-secondary: #413c33;
-  --color-text-muted: #6d6557;
+  --color-text: #261d17;
+  --color-text-secondary: #4a3e35;
+  --color-text-muted: #5e5248;
 
-  --color-border: rgba(28, 26, 22, 0.13);
-  --color-border-strong: rgba(28, 26, 22, 0.24);
+  --color-border: #e4dacb;
+  --color-border-strong: #cfc1ad;
 
-  --color-primary: #22241d;
-  --color-primary-hover: #35382e;
-  --color-primary-contrast: #f7f3ea;
+  --color-primary: #261d17;
+  --color-primary-hover: #3d2f26;
+  --color-primary-contrast: #faf6ed;
 
-  --color-accent: #a84420;
-  --color-accent-hover: #8a3416;
-  --color-accent-subtle: rgba(168, 68, 32, 0.11);
+  --color-accent: #b5563b;
+  --color-accent-hover: #97442d;
+  --color-accent-subtle: rgba(181, 86, 59, 0.11);
 
-  --env-banner-bg: #f1eadb;
-  --env-card-bg: #fcfaf4;
+  --env-banner-bg: #f5efe2;
+  --env-card-bg: #fffdf7;
 }
 
-/* 2. Post Reading — Clean Cream Paper, Deep Readable Ink & Soft Discussions */
+/* 2. Post Reading — Warm Cream Paper, Deep Warm-Brown Ink & Soft Discussions */
 body[data-page-theme="reading"] {
   --color-bg: #fbf8f1;
-  --color-surface: #ffffff;
-  --color-surface-subtle: #f3ede0;
-  --color-surface-hover: #e9e0ce;
+  --color-surface: #fffdf8;
+  --color-surface-subtle: #f3ecde;
+  --color-surface-hover: #e9dfd0;
   --color-header-bg: rgba(251, 248, 241, 0.95);
 
-  --color-text: #191815;
-  --color-text-secondary: #403c35;
-  --color-text-muted: #686155;
+  --color-text: #261d17;
+  --color-text-secondary: #483d35;
+  --color-text-muted: #5e5248;
 
-  --color-border: rgba(25, 24, 21, 0.11);
-  --color-border-strong: rgba(25, 24, 21, 0.22);
+  --color-border: #e4dacb;
+  --color-border-strong: #cfc1ad;
 
-  --color-primary: #191815;
-  --color-primary-hover: #33312b;
+  --color-primary: #261d17;
+  --color-primary-hover: #3d2f26;
   --color-primary-contrast: #fbf8f1;
 
-  --color-accent: #8c4a27;
-  --color-accent-hover: #6e371b;
-  --color-accent-subtle: rgba(140, 74, 39, 0.1);
+  --color-accent: #b5563b;
+  --color-accent-hover: #97442d;
+  --color-accent-subtle: rgba(181, 86, 59, 0.1);
 
-  --env-comments-bg: #f3efe6;
-  --env-related-bg: #f7f4ec;
-  --env-card-bg: #ffffff;
+  --env-comments-bg: #f5efe2;
+  --env-related-bg: #f8f3e8;
+  --env-card-bg: #fffdf8;
 }
 
-/* 3. Create Post / Writing Studio — Distraction-Free Cotton Paper & Quiet Sage */
+/* 3. Create Post / Writing Studio — Distraction-Free Warm Cotton Paper */
 body[data-page-theme="studio"] {
-  --color-bg: #f8f7f3;
-  --color-surface: #ffffff;
-  --color-surface-subtle: #efede6;
-  --color-surface-hover: #e5e2d8;
-  --color-header-bg: rgba(248, 247, 243, 0.95);
+  --color-bg: #faf7f0;
+  --color-surface: #fffdf8;
+  --color-surface-subtle: #f3ede0;
+  --color-surface-hover: #e8e0cf;
+  --color-header-bg: rgba(250, 247, 240, 0.95);
 
-  --color-text: #1a1b19;
-  --color-text-secondary: #434540;
-  --color-text-muted: #646760;
+  --color-text: #261d17;
+  --color-text-secondary: #483d35;
+  --color-text-muted: #5e5248;
 
-  --color-border: rgba(26, 27, 25, 0.11);
-  --color-border-strong: rgba(26, 27, 25, 0.21);
+  --color-border: #e4dacb;
+  --color-border-strong: #cfc1ad;
 
-  --color-primary: #1e2421;
-  --color-primary-hover: #313a36;
-  --color-primary-contrast: #f8f7f3;
+  --color-primary: #261d17;
+  --color-primary-hover: #3d2f26;
+  --color-primary-contrast: #faf7f0;
 
-  --color-accent: #2f574b;
-  --color-accent-hover: #214037;
-  --color-accent-subtle: rgba(47, 87, 75, 0.1);
+  --color-accent: #b5563b;
+  --color-accent-hover: #97442d;
+  --color-accent-subtle: rgba(181, 86, 59, 0.1);
 
-  --env-studio-header-bg: #f2f0ea;
-  --env-card-bg: #ffffff;
+  --env-studio-header-bg: #f4eee1;
+  --env-card-bg: #fffdf8;
 }
 
-/* 4. Themes / Categories — Archival Alabaster & Coordinated Topic Palette */
+/* 4. Themes / Categories — Archival Parchment & Coordinated Theme Accents */
 body[data-page-theme="topics"] {
-  --color-bg: #f6f4ef;
-  --color-surface: #fcfbf8;
-  --color-surface-subtle: #ebe7dc;
-  --color-surface-hover: #e0dacb;
-  --color-header-bg: rgba(246, 244, 239, 0.94);
+  --color-bg: #faf6ed;
+  --color-surface: #fffdf7;
+  --color-surface-subtle: #f3ecdd;
+  --color-surface-hover: #eae0cc;
+  --color-header-bg: rgba(250, 246, 237, 0.94);
 
-  --color-text: #1b1c19;
-  --color-text-secondary: #43453f;
-  --color-text-muted: #666960;
+  --color-text: #261d17;
+  --color-text-secondary: #483d35;
+  --color-text-muted: #5e5248;
 
-  --color-border: rgba(27, 28, 25, 0.12);
-  --color-border-strong: rgba(27, 28, 25, 0.23);
+  --color-border: #e4dacb;
+  --color-border-strong: #cfc1ad;
 
-  --color-primary: #1f2724;
-  --color-primary-hover: #333e3a;
-  --color-primary-contrast: #f6f4ef;
+  --color-primary: #261d17;
+  --color-primary-hover: #3d2f26;
+  --color-primary-contrast: #faf6ed;
 
-  --color-accent: #2f5d50;
-  --color-accent-hover: #22473c;
-  --color-accent-subtle: rgba(47, 93, 80, 0.11);
+  --color-accent: #b5563b;
+  --color-accent-hover: #97442d;
+  --color-accent-subtle: rgba(181, 86, 59, 0.11);
 
-  --env-banner-bg: #edeae1;
-  --env-card-bg: #fcfbf8;
+  --env-banner-bg: #f5efe2;
+  --env-card-bg: #fffdf7;
 }
 
-/* 5. Profile, Dashboard & Personal Folio — Mineral Stone & Dusty Slate-Lapis */
+/* 5. Profile, Saved & Personal Folio — Warm Stone-Cream & Dark Brown */
 body[data-page-theme="profile"] {
-  --color-bg: #f5f3ee;
-  --color-surface: #fbfaf7;
-  --color-surface-subtle: #e9e5dc;
-  --color-surface-hover: #ded9cd;
-  --color-header-bg: rgba(245, 243, 238, 0.94);
+  --color-bg: #faf6ed;
+  --color-surface: #fffdf7;
+  --color-surface-subtle: #f3ecdd;
+  --color-surface-hover: #eae0cc;
+  --color-header-bg: rgba(250, 246, 237, 0.94);
 
-  --color-text: #1c1e21;
-  --color-text-secondary: #42464d;
-  --color-text-muted: #61666f;
+  --color-text: #261d17;
+  --color-text-secondary: #483d35;
+  --color-text-muted: #5e5248;
 
-  --color-border: rgba(28, 30, 33, 0.12);
-  --color-border-strong: rgba(28, 30, 33, 0.23);
+  --color-border: #e4dacb;
+  --color-border-strong: #cfc1ad;
 
-  --color-primary: #1c2229;
-  --color-primary-hover: #2e3742;
-  --color-primary-contrast: #f5f3ee;
+  --color-primary: #261d17;
+  --color-primary-hover: #3d2f26;
+  --color-primary-contrast: #faf6ed;
 
-  --color-accent: #314b63;
-  --color-accent-hover: #23384b;
-  --color-accent-subtle: rgba(49, 75, 99, 0.11);
+  --color-accent: #b5563b;
+  --color-accent-hover: #97442d;
+  --color-accent-subtle: rgba(181, 86, 59, 0.11);
 
-  --env-banner-bg: #ece8df;
-  --env-card-bg: #fbfaf7;
+  --env-banner-bg: #f5efe2;
+  --env-card-bg: #fffdf7;
 }
 
-/* 6. Authentication — Minimal, Welcoming Warm Parchment Mist */
+/* 6. Authentication — Minimal, Welcoming Warm Parchment */
 body[data-page-theme="auth"] {
-  --color-bg: #f8f3e6;
-  --color-surface: #fdfbf6;
-  --color-surface-subtle: #efe7d3;
-  --color-surface-hover: #e5dac0;
-  --color-header-bg: rgba(248, 243, 230, 0.94);
+  --color-bg: #faf6ed;
+  --color-surface: #fffdf7;
+  --color-surface-subtle: #f3ecdd;
+  --color-surface-hover: #eae0cc;
+  --color-header-bg: rgba(250, 246, 237, 0.94);
 
-  --color-text: #161512;
-  --color-text-secondary: #3d3932;
-  --color-text-muted: #676054;
+  --color-text: #261d17;
+  --color-text-secondary: #483d35;
+  --color-text-muted: #5e5248;
 
-  --color-border: rgba(22, 21, 18, 0.12);
-  --color-border-strong: rgba(22, 21, 18, 0.24);
+  --color-border: #e4dacb;
+  --color-border-strong: #cfc1ad;
 
-  --color-primary: #161512;
-  --color-primary-hover: #2c2a24;
-  --color-primary-contrast: #f8f3e6;
+  --color-primary: #261d17;
+  --color-primary-hover: #3d2f26;
+  --color-primary-contrast: #faf6ed;
 
-  --color-accent: #b93b1d;
-  --color-accent-hover: #962e15;
-  --color-accent-subtle: rgba(185, 59, 29, 0.1);
+  --color-accent: #b5563b;
+  --color-accent-hover: #97442d;
+  --color-accent-subtle: rgba(181, 86, 59, 0.1);
 
-  --env-card-bg: #fdfbf6;
+  --env-card-bg: #fffdf7;
 }
 
 /* Dark Mode Counterparts for Each Page Environment */

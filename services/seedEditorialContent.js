@@ -1,7 +1,9 @@
+const Theme = require("../models/theme");
 const User = require("../models/user");
 const Blog = require("../models/blog");
 const Vote = require("../models/vote");
 const { isDbConnected } = require("./memoryStore");
+const { CANONICAL_THEMES } = require("./storyHelpers");
 const {
   EDITORIAL_PUBLISHER,
   STARTER_STORIES,
@@ -30,6 +32,8 @@ async function migrateExistingVotes({ quiet = false } = {}) {
 
 async function seedEditorialContent({ quiet = false } = {}) {
   const storageMode = isDbConnected() ? "mongodb" : "memory";
+  await Theme.syncCanonicalThemes(CANONICAL_THEMES);
+
   const editorialAccount = await User.findOrCreateEditorialAccount(
     EDITORIAL_PUBLISHER
   );
@@ -50,8 +54,20 @@ async function seedEditorialContent({ quiet = false } = {}) {
         existing.slug === story.slug &&
         existing.isEditorial !== false;
 
-      if (isOfficialStarter && existing.title !== story.title) {
-        await Blog.updateById(existing._id, { title: story.title });
+      if (
+        isOfficialStarter &&
+        (existing.title !== story.title ||
+          existing.topic !== story.topic ||
+          existing.topicSlug !== story.topicSlug ||
+          existing.coverImageURL !== story.coverImageURL)
+      ) {
+        await Blog.updateById(existing._id, {
+          title: story.title,
+          topic: story.topic,
+          topicSlug: story.topicSlug,
+          coverImageURL: story.coverImageURL,
+          coverImageAlt: story.coverImageAlt || "",
+        });
         updated += 1;
       } else {
         skipped += 1;
@@ -67,11 +83,13 @@ async function seedEditorialContent({ quiet = false } = {}) {
       title: story.title,
       body: story.body,
       topic: story.topic,
+      topicSlug: story.topicSlug,
       tags: story.tags,
       slug: story.slug,
       excerpt: story.excerpt,
       coverImageURL: story.coverImageURL,
       coverImageAlt: story.coverImageAlt,
+      authorIdentity: "real",
       isEditorial: true,
       createdBy: editorialAccount._id,
       createdAt: publishedAt,
@@ -84,7 +102,7 @@ async function seedEditorialContent({ quiet = false } = {}) {
 
   if (!quiet) {
     console.log(
-      `[Everyday Philosophy Seed] Mode=${storageMode} | Publisher="${editorialAccount.fullName}" | Inserted=${inserted} | UpdatedTitles=${updated} | Unchanged=${skipped}`
+      `[Everyday Philosophy Seed] Mode=${storageMode} | Publisher="${editorialAccount.fullName}" | Inserted=${inserted} | Updated=${updated} | Unchanged=${skipped}`
     );
   }
 

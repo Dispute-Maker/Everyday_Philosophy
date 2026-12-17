@@ -339,6 +339,15 @@ export function MyWritingsPage() {
                             </span>
                           </>
                         )}
+                        <span
+                          className="story-meta__sep"
+                          aria-hidden="true"
+                        >
+                          &middot;
+                        </span>
+                        <span>
+                          As {item.displayAuthorName || user?.fullName}
+                        </span>
                       </div>
 
                       <h3 className="writing-row__title">

@@ -44,11 +44,13 @@ function populateComment(doc) {
       ? {
           _id: author._id,
           fullName: author.fullName,
+          penName: typeof author.penName === "string" ? author.penName : "",
           profileImageURL: author.profileImageURL || "/images/default.png",
           isEditorialAccount: Boolean(author.isEditorialAccount),
         }
       : {
           fullName: "Unknown User",
+          penName: "",
           profileImageURL: "/images/default.png",
           isEditorialAccount: false,
         },
@@ -67,7 +69,7 @@ const Comment = {
       const created = await MongooseComment.create(payload);
       return MongooseComment.findById(created._id).populate(
         "createdBy",
-        "fullName profileImageURL isEditorialAccount"
+        "fullName penName profileImageURL isEditorialAccount"
       );
     }
     const doc = {
@@ -86,11 +88,32 @@ const Comment = {
       if (!mongoose.isValidObjectId(id)) return null;
       return MongooseComment.findById(id).populate(
         "createdBy",
-        "fullName profileImageURL isEditorialAccount"
+        "fullName penName profileImageURL isEditorialAccount"
       );
     }
     const found = memoryStore.comments.find((c) => String(c._id) === String(id));
     return found ? populateComment(found) : null;
+  },
+
+  async updateContent(commentId, content) {
+    if (!commentId || typeof content !== "string") return null;
+    const trimmed = content.trim();
+    if (!trimmed) return null;
+
+    if (isDbConnected()) {
+      if (!mongoose.isValidObjectId(commentId)) return null;
+      return MongooseComment.findByIdAndUpdate(
+        commentId,
+        { $set: { content: trimmed } },
+        { new: true, runValidators: true }
+      ).populate("createdBy", "fullName penName profileImageURL isEditorialAccount");
+    }
+
+    const found = memoryStore.comments.find((c) => String(c._id) === String(commentId));
+    if (!found) return null;
+    found.content = trimmed;
+    found.updatedAt = new Date();
+    return populateComment(found);
   },
 
   find(query = {}) {

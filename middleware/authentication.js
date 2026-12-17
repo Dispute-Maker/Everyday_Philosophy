@@ -18,10 +18,9 @@ function checkForAuthenticationCookie(cookieName) {
 
     try {
       const userPayload = validateToken(tokenCookieValue);
-      // Hydrate latest role & name cleanly without trusting stale role claims if DB user updated
       const dbUser = await User.findById(
         userPayload._id,
-        "fullName email profileImageURL role bio createdAt"
+        "fullName penName preferredAuthorIdentity email profileImageURL role bio createdAt"
       );
       if (dbUser) {
         const plain =
@@ -29,6 +28,9 @@ function checkForAuthenticationCookie(cookieName) {
         req.user = {
           _id: String(plain._id),
           fullName: plain.fullName,
+          penName: typeof plain.penName === "string" ? plain.penName : "",
+          preferredAuthorIdentity:
+            plain.preferredAuthorIdentity === "pen" ? "pen" : "real",
           email: plain.email,
           profileImageURL: plain.profileImageURL || "/images/default.png",
           role: plain.role || "USER",

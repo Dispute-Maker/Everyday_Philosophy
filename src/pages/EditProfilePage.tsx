@@ -15,6 +15,10 @@ export function EditProfilePage() {
   const { user, setUser } = useAuth();
 
   const [fullName, setFullName] = useState(user?.fullName || "");
+  const [penName, setPenName] = useState(user?.penName || "");
+  const [preferredAuthorIdentity, setPreferredAuthorIdentity] = useState<
+    "real" | "pen"
+  >(user?.preferredAuthorIdentity === "pen" && user?.penName ? "pen" : "real");
   const [bio, setBio] = useState(user?.bio || "");
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState(
@@ -30,6 +34,12 @@ export function EditProfilePage() {
   useEffect(() => {
     if (!user) return;
     setFullName(user.fullName || "");
+    setPenName(user.penName || "");
+    setPreferredAuthorIdentity(
+      user.preferredAuthorIdentity === "pen" && user.penName?.trim()
+        ? "pen"
+        : "real"
+    );
     setBio(user.bio || "");
     setPreviewUrl(user.profileImageURL || "/images/default.png");
   }, [user]);
@@ -67,8 +77,15 @@ export function EditProfilePage() {
     if (saving) return;
 
     const trimmedName = fullName.trim();
+    const trimmedPen = penName.trim();
     if (trimmedName.length < 2) {
-      setError("Please enter a name or pen name of at least 2 characters.");
+      setError("Please enter a name of at least 2 characters.");
+      return;
+    }
+    if (preferredAuthorIdentity === "pen" && !trimmedPen) {
+      setError(
+        "Enter a pen name before choosing it as your default author identity."
+      );
       return;
     }
 
@@ -79,6 +96,11 @@ export function EditProfilePage() {
     try {
       const formData = new FormData();
       formData.append("fullName", trimmedName);
+      formData.append("penName", trimmedPen);
+      formData.append(
+        "preferredAuthorIdentity",
+        trimmedPen ? preferredAuthorIdentity : "real"
+      );
       formData.append("bio", bio.trim());
       if (removeImage) {
         formData.append("removeProfileImage", "1");
@@ -109,11 +131,14 @@ export function EditProfilePage() {
     <main className="editorial-main" id="main-content">
       <div className="page-container page-container--narrow">
         <div className="article-back-bar">
-          <Link className="article-back-link" to="/user/dashboard">
+          <Link
+            className="article-back-link"
+            to={user ? `/user/profile/${user._id}` : "/user/dashboard"}
+          >
             <span className="article-back-link__arrow" aria-hidden="true">
               &larr;
             </span>
-            Back to My Writings
+            Back to Profile
           </Link>
         </div>
 
@@ -121,7 +146,7 @@ export function EditProfilePage() {
           <span className="section-kicker">Writer Identity</span>
           <h1 className="section-heading">Edit Profile</h1>
           <p className="section-subtitle">
-            Choose your real name or a pen name, add a brief bio, and update your
+            Manage your real name, optional pen name, short bio, and profile
             photo.
           </p>
         </header>
@@ -192,7 +217,7 @@ export function EditProfilePage() {
 
           <div className="editorial-form-group">
             <label htmlFor="fullName" className="editorial-label">
-              Name or Pen Name
+              Real Name
             </label>
             <input
               type="text"
@@ -205,10 +230,65 @@ export function EditProfilePage() {
               autoComplete="name"
               required
             />
+          </div>
+
+          <div className="editorial-form-group">
+            <label htmlFor="penName" className="editorial-label">
+              Pen Name (optional)
+            </label>
+            <input
+              type="text"
+              id="penName"
+              name="penName"
+              className="editorial-input"
+              value={penName}
+              onChange={(e) => {
+                const val = e.target.value;
+                setPenName(val);
+                if (!val.trim() && preferredAuthorIdentity === "pen") {
+                  setPreferredAuthorIdentity("real");
+                }
+              }}
+              maxLength={80}
+              placeholder="Optional pseudonym for publishing"
+            />
             <p className="editorial-help">
-              Use your real name or a pen name. Displayed as your byline on
-              published writings and comments.
+              Publish under your real name or switch to a pen name per essay.
             </p>
+          </div>
+
+          <div className="editorial-form-group">
+            <span className="editorial-label">Default Author Identity</span>
+            <div className="ep-identity-toggle">
+              <button
+                type="button"
+                className={`ep-identity-option ${
+                  preferredAuthorIdentity === "real" ? "is-selected" : ""
+                }`}
+                onClick={() => setPreferredAuthorIdentity("real")}
+              >
+                <span className="ep-identity-option__label">Real Name</span>
+                <span className="ep-identity-option__name">
+                  {fullName.trim() || "Your name"}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={!penName.trim()}
+                className={`ep-identity-option ${
+                  preferredAuthorIdentity === "pen" ? "is-selected" : ""
+                }`}
+                onClick={() => {
+                  if (penName.trim()) setPreferredAuthorIdentity("pen");
+                }}
+              >
+                <span className="ep-identity-option__label">Pen Name</span>
+                <span className="ep-identity-option__name">
+                  {penName.trim() || "Add a pen name above"}
+                </span>
+              </button>
+            </div>
           </div>
 
           <div className="editorial-form-group">
@@ -230,19 +310,15 @@ export function EditProfilePage() {
               onChange={(e) => setBio(e.target.value)}
               placeholder="A line or two about what you think and write about (optional)"
             />
-            <p className="editorial-help">
-              Optional. Appears gently beneath your name on your profile and at
-              the end of your writings.
-            </p>
           </div>
 
           <div className="profile-edit-actions">
             {user && (
               <Link
                 className="btn-editorial btn-editorial-secondary"
-                to={`/user/profile/${user._id}`}
+                to={`/user/profile/${user._id}?tab=settings`}
               >
-                View Public Profile
+                Account &amp; Password
               </Link>
             )}
             <button

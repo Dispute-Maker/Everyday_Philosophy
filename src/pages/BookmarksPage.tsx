@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, ApiError } from "../api/client";
-import { StoryCard } from "../components/StoryCard";
+import { FeedEntryCard } from "../components/FeedEntryCard";
 import type { PostSummary } from "../types";
 
 export function BookmarksPage() {
@@ -24,7 +24,7 @@ export function BookmarksPage() {
         setError(
           err instanceof ApiError
             ? err.message
-            : "Unable to load your bookmarks."
+            : "Unable to load your saved writings."
         );
       })
       .finally(() => {
@@ -45,9 +45,6 @@ export function BookmarksPage() {
     setPosts((prev) => prev.filter((item) => item._id !== storyId));
   }
 
-  const gridLayout =
-    posts.length === 2 || posts.length === 4 ? "two-up" : "three-up";
-
   return (
     <main className="editorial-main" id="main-content">
       <section className="profile-banner" aria-labelledby="bookmarks-heading">
@@ -56,12 +53,12 @@ export function BookmarksPage() {
             <div className="profile-banner__copy">
               <p className="profile-banner__kicker">Personal Reading List</p>
               <h1 className="profile-banner__title" id="bookmarks-heading">
-                Saved Bookmarks
+                Saved Writings
               </h1>
               <div className="profile-banner__meta">
                 <span>
                   {posts.length}{" "}
-                  {posts.length === 1 ? "saved story" : "saved stories"}
+                  {posts.length === 1 ? "saved writing" : "saved writings"}
                 </span>
               </div>
             </div>
@@ -82,7 +79,7 @@ export function BookmarksPage() {
       </section>
 
       <section className="home-section" aria-labelledby="bookmarks-list-heading">
-        <div className="page-container">
+        <div className="page-container page-container--prose">
           {error && (
             <div className="editorial-alert editorial-alert--danger" role="alert">
               {error}
@@ -93,20 +90,20 @@ export function BookmarksPage() {
             <div className="editorial-section-heading">
               <p className="editorial-section-kicker">Saved Reading</p>
               <h2 className="home-section__title" id="bookmarks-list-heading">
-                Your Saved Stories
+                Your Reading List
               </h2>
             </div>
             <p className="home-section__meta">
-              {posts.length} {posts.length === 1 ? "article" : "articles"}
+              {posts.length} {posts.length === 1 ? "essay" : "essays"}
             </p>
           </div>
 
           {loading ? (
             <div className="ep-loading-state">Opening your reading list…</div>
           ) : posts.length > 0 ? (
-            <div className="reading-grid" data-grid-layout={gridLayout}>
+            <div className="ep-feed-list">
               {posts.map((story) => (
-                <StoryCard
+                <FeedEntryCard
                   key={story._id}
                   story={story}
                   showAuthor

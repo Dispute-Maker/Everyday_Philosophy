@@ -187,6 +187,16 @@ export const api = {
     );
   },
 
+  editComment(commentId: string, content: string) {
+    return request<{ comment: CommentItem }>(
+      `/api/comments/${encodeURIComponent(commentId)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ content }),
+      }
+    );
+  },
+
   deleteComment(commentId: string) {
     return request<{ ok: boolean; deletedCount: number }>(
       `/api/comments/${encodeURIComponent(commentId)}`,
@@ -213,11 +223,20 @@ export const api = {
     });
   },
 
+  updatePassword(payload: { currentPassword: string; newPassword: string }) {
+    return request<{ ok: boolean }>("/api/me/password", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
+
   getUserProfile(id: string) {
     return request<{
       author: {
         _id: string;
         fullName: string;
+        penName: string;
+        displayAuthorName: string;
         bio: string;
         profileImageURL: string;
         createdAt: string | null;

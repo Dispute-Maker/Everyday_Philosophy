@@ -1,17 +1,18 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { Flag } from "lucide-react";
+import { Flag, Share2 } from "lucide-react";
 import { api, ApiError } from "../api/client";
 import { CommentThread } from "../components/CommentThread";
+import { FeedEntryCard } from "../components/FeedEntryCard";
 import { ReportModal } from "../components/Modals";
-import { StoryCard } from "../components/StoryCard";
 import { VoteAndBookmarkActions } from "../components/VoteAndBookmarkActions";
 import { useAuth } from "../context/AuthContext";
 import type { CommentItem, PostSummary } from "../types";
 import {
+  copyOrSharePost,
   estimateReadingTime,
   formatLongDate,
-  getMonogram,
+  getPostAuthorDisplayName,
   getTopicToneKey,
   parseProseBlocks,
 } from "../utils/editorial";
@@ -28,6 +29,7 @@ export function ArticlePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState(0);
+  const [shareFeedback, setShareFeedback] = useState<string | null>(null);
 
   const [reportTarget, setReportTarget] = useState<{
     targetType: "post" | "comment";
@@ -84,6 +86,20 @@ export function ArticlePage() {
     return () => window.removeEventListener("scroll", handleScroll);
   }, [post?._id]);
 
+  async function handleShareArticle(targetPost: PostSummary) {
+    const outcome = await copyOrSharePost(
+      `/blog/${targetPost._id}`,
+      targetPost.title
+    );
+    if (outcome === "copied") {
+      setShareFeedback("Link copied");
+      window.setTimeout(() => setShareFeedback(null), 2200);
+    } else if (outcome === "shared") {
+      setShareFeedback("Shared");
+      window.setTimeout(() => setShareFeedback(null), 2200);
+    }
+  }
+
   if (loading) {
     return (
       <main className="article-main">
@@ -120,7 +136,7 @@ export function ArticlePage() {
   const proseBlocks = parseProseBlocks(post.body);
   const coverAvailable = Boolean(post.coverImageURL?.trim());
   const authorId = post.createdBy?._id ? String(post.createdBy._id) : null;
-  const authorName = post.createdBy?.fullName || "Everyday Philosophy Writer";
+  const authorName = getPostAuthorDisplayName(post);
   const authorAvatar = post.createdBy?.profileImageURL || "/images/default.png";
   const authorBio = post.createdBy?.bio?.trim() || "";
   const isDraft = Boolean(post.isDraft);
@@ -243,7 +259,7 @@ export function ArticlePage() {
                         {isEditorial && (
                           <>
                             <span className="editorial-attribution">
-                              Curated Editorial
+                              Editorial Desk
                             </span>
                             {(publishedDate || readingTime) && (
                               <span
@@ -294,6 +310,19 @@ export function ArticlePage() {
                         {commentCount}{" "}
                         {commentCount === 1 ? "comment" : "comments"}
                       </a>
+                      <button
+                        type="button"
+                        className="ep-comment-action"
+                        onClick={() => void handleShareArticle(post)}
+                      >
+                        <Share2 size={14} aria-hidden="true" />
+                        <span>Share</span>
+                      </button>
+                      {shareFeedback && (
+                        <span className="ep-share-feedback" role="status">
+                          {shareFeedback}
+                        </span>
+                      )}
                       {user && !isOwner && (
                         <button
                           type="button"
@@ -330,17 +359,6 @@ export function ArticlePage() {
                     decoding="async"
                     referrerPolicy="no-referrer"
                   />
-                  <div
-                    className="story-media-frame__fallback"
-                    aria-hidden="true"
-                  >
-                    <span className="story-media-frame__monogram">
-                      {getMonogram(post.title)}
-                    </span>
-                    <span className="story-media-frame__caption">
-                      Everyday Philosophy
-                    </span>
-                  </div>
                 </div>
                 {post.coverImageAlt && (
                   <figcaption className="ep-article-figure-caption">
@@ -394,24 +412,6 @@ export function ArticlePage() {
               ) : null}
             </div>
 
-            {post.tags.length > 0 && (
-              <div className="article-tags" aria-label="Story tags">
-                <span className="article-tags__label">Tagged</span>
-                <div className="article-tags__list">
-                  {post.tags.map((tag) => (
-                    <Link
-                      key={tag.slug}
-                      className="topic-filter-chip"
-                      data-topic-tone={getTopicToneKey(tag.slug)}
-                      to={`/explore?topic=${encodeURIComponent(tag.slug)}`}
-                    >
-                      {tag.label}
-                    </Link>
-                  ))}
-                </div>
-              </div>
-            )}
-
             {!isDraft && (
               <div
                 className="article-engagement-bar"
@@ -422,9 +422,24 @@ export function ArticlePage() {
                   variant="article"
                   onStoryUpdated={updateLocalPost}
                 />
-                <a className="editorial-link--muted" href="#comments">
-                  {commentCount} {commentCount === 1 ? "comment" : "comments"}
-                </a>
+                <div className="ep-feed-entry__actions">
+                  <a className="editorial-link--muted" href="#comments">
+                    {commentCount} {commentCount === 1 ? "comment" : "comments"}
+                  </a>
+                  <button
+                    type="button"
+                    className="ep-feed-action-link"
+                    onClick={() => void handleShareArticle(post)}
+                  >
+                    <Share2 size={15} aria-hidden="true" />
+                    <span>Share</span>
+                  </button>
+                  {shareFeedback && (
+                    <span className="ep-share-feedback" role="status">
+                      {shareFeedback}
+                    </span>
+                  )}
+                </div>
               </div>
             )}
 
@@ -489,7 +504,7 @@ export function ArticlePage() {
                 className="related-stories"
                 aria-labelledby="related-stories-heading"
               >
-                <div className="page-container">
+                <div className="page-container page-container--prose">
                   <div className="home-section__header">
                     <div className="editorial-section-heading">
                       <p className="editorial-section-kicker">
@@ -499,7 +514,7 @@ export function ArticlePage() {
                         className="home-section__title"
                         id="related-stories-heading"
                       >
-                        More to Read
+                        More in {post.topic || "Everyday Philosophy"}
                       </h2>
                     </div>
                     <Link
@@ -522,19 +537,13 @@ export function ArticlePage() {
                     </Link>
                   </div>
 
-                  <div
-                    className="reading-grid"
-                    data-grid-layout={
-                      relatedPosts.length === 2 || relatedPosts.length === 4
-                        ? "two-up"
-                        : "three-up"
-                    }
-                  >
+                  <div className="ep-feed-list">
                     {relatedPosts.map((related) => (
-                      <StoryCard
+                      <FeedEntryCard
                         key={related._id}
                         story={related}
                         showAuthor
+                        excerptLimit={170}
                         onStoryUpdated={updateRelatedPost}
                       />
                     ))}

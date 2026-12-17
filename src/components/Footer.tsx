@@ -16,55 +16,53 @@ export function Footer() {
               aria-label="Everyday Philosophy home"
             >
               Everyday Philosophy
-              <span className="site-brand__dot" aria-hidden="true">
-                .
-              </span>
             </Link>
             <p className="site-footer__tagline">
-              Thoughts on life, written by people living it.
+              A quiet editorial space for thoughts, stories, and grounded
+              discussion about everyday life.
             </p>
           </div>
 
           <nav className="site-footer__nav" aria-label="Footer navigation">
+            <Link className="site-footer__link" to="/">
+              Home
+            </Link>
             <Link className="site-footer__link" to="/explore">
               Explore
             </Link>
             <Link className="site-footer__link" to="/topics">
               Themes
             </Link>
-            <Link className="site-footer__link" to="/search">
-              Search
+            <Link className="site-footer__link" to="/blog/add-new">
+              Write
+            </Link>
+            <Link className="site-footer__link" to="/user/bookmarks">
+              Saved
             </Link>
             {user ? (
-              <>
-                <Link className="site-footer__link" to="/blog/add-new">
-                  Write
-                </Link>
-                <Link className="site-footer__link" to="/user/dashboard">
-                  My Writings
-                </Link>
-                <Link className="site-footer__link" to="/user/bookmarks">
-                  Bookmarks
-                </Link>
-              </>
+              <Link
+                className="site-footer__link"
+                to={`/user/profile/${user._id}`}
+              >
+                Profile
+              </Link>
             ) : (
-              <>
-                <Link className="site-footer__link" to="/user/signin">
-                  Sign in
-                </Link>
-                <Link className="site-footer__link" to="/user/signup">
-                  Start Writing
-                </Link>
-              </>
+              <Link className="site-footer__link" to="/user/signin">
+                Sign in
+              </Link>
             )}
           </nav>
         </div>
 
         <div className="site-footer__bottom">
           <p className="site-footer__copyright">
-            &copy; {year} Everyday Philosophy. An independent literary journal and
-            community writing space.
+            &copy; {year} Everyday Philosophy. Writing comes first.
           </p>
+          <div className="ep-footer-legal" aria-label="Legal and contact links">
+            <Link to="/privacy">Privacy Policy</Link>
+            <Link to="/terms">Terms of Service</Link>
+            <Link to="/contact">Contact</Link>
+          </div>
         </div>
       </div>
     </footer>

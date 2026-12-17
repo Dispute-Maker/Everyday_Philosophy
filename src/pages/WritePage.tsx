@@ -8,25 +8,16 @@ import {
 } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, ApiError } from "../api/client";
+import { ConfirmDialog } from "../components/Modals";
 import { useAuth } from "../context/AuthContext";
 import {
+  CANONICAL_THEMES,
   formatLongDate,
-  getMonogram,
   getTopicToneKey,
   getWordAndParagraphMetrics,
   parseProseBlocks,
+  resolveCanonicalThemeSlug,
 } from "../utils/editorial";
-
-const FOCUSED_THEMES = [
-  "Everyday Life",
-  "Choices & Freedom",
-  "Relationships & People",
-  "Happiness & Emotions",
-  "Identity & Self",
-  "Purpose & Growth",
-  "Observations",
-  "Open Questions",
-];
 
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 const ALLOWED_MIME = new Set([
@@ -54,12 +45,16 @@ export function WritePage() {
   const [loadingPost, setLoadingPost] = useState(isEdit);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
-  const [topic, setTopic] = useState("");
+  const [topicSlug, setTopicSlug] = useState("");
+  const [authorIdentity, setAuthorIdentity] = useState<"real" | "pen">(
+    user?.preferredAuthorIdentity === "pen" && user?.penName ? "pen" : "real"
+  );
   const [currentStatus, setCurrentStatus] = useState<"draft" | "published">(
     "published"
   );
 
   const [existingCoverUrl, setExistingCoverUrl] = useState("");
+  const [coverImageAlt, setCoverImageAlt] = useState("");
   const [removeExistingCover, setRemoveExistingCover] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewObjectUrl, setPreviewObjectUrl] = useState<string | null>(null);
@@ -68,9 +63,23 @@ export function WritePage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [titleError, setTitleError] = useState<string | null>(null);
   const [bodyError, setBodyError] = useState<string | null>(null);
+  const [topicError, setTopicError] = useState<string | null>(null);
   const [submittingIntent, setSubmittingIntent] = useState<
-    "draft" | "published" | null
+    "draft" | "published" | "delete" | null
   >(null);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+
+  const hasPenName = Boolean(user?.penName && user.penName.trim());
+
+  useEffect(() => {
+    if (!isEdit && user) {
+      setAuthorIdentity(
+        user.preferredAuthorIdentity === "pen" && user.penName?.trim()
+          ? "pen"
+          : "real"
+      );
+    }
+  }, [isEdit, user]);
 
   useEffect(() => {
     if (!id) {
@@ -89,9 +98,14 @@ export function WritePage() {
         }
         setTitle(res.post.title || "");
         setBody(res.post.body || "");
-        setTopic(res.post.topic || "");
+        const resolvedSlug = res.post.topicSlug || res.post.topic
+          ? resolveCanonicalThemeSlug(res.post.topicSlug || res.post.topic)
+          : "";
+        setTopicSlug(resolvedSlug);
+        setAuthorIdentity(res.post.authorIdentity === "pen" ? "pen" : "real");
         setCurrentStatus(res.post.isDraft ? "draft" : "published");
         setExistingCoverUrl(res.post.coverImageURL || "");
+        setCoverImageAlt(res.post.coverImageAlt || "");
         setRemoveExistingCover(false);
       })
       .catch((err) => {
@@ -162,6 +176,7 @@ export function WritePage() {
     }
     setRemoveExistingCover(true);
     setExistingCoverUrl("");
+    setCoverImageAlt("");
     setCoverError(null);
   }
 
@@ -170,6 +185,7 @@ export function WritePage() {
     setFormError(null);
     setTitleError(null);
     setBodyError(null);
+    setTopicError(null);
 
     const trimmedTitle = title.trim();
     const trimmedBody = body.trim();
@@ -198,12 +214,28 @@ export function WritePage() {
       return;
     }
 
+    if (intent === "published" && !topicSlug) {
+      setTopicError("Please choose one of the six themes before publishing.");
+      setMode("write");
+      return;
+    }
+
+    if (authorIdentity === "pen" && !hasPenName) {
+      setFormError(
+        "Add a pen name in your profile settings before publishing under a pen name."
+      );
+      setMode("write");
+      return;
+    }
+
     setSubmittingIntent(intent);
     try {
       const formData = new FormData();
       formData.set("title", trimmedTitle);
       formData.set("body", body);
-      formData.set("topic", topic.trim());
+      formData.set("topic", topicSlug);
+      formData.set("authorIdentity", authorIdentity);
+      formData.set("coverImageAlt", coverImageAlt.trim());
       formData.set("status", intent);
       formData.set("intent", intent);
       if (removeExistingCover && !selectedFile) {
@@ -234,6 +266,26 @@ export function WritePage() {
     }
   }
 
+  async function handleConfirmDelete() {
+    if (!id || submittingIntent) return;
+    setSubmittingIntent("delete");
+    setFormError(null);
+    try {
+      await api.deletePost(id);
+      setConfirmDeleteOpen(false);
+      navigate("/user/dashboard");
+    } catch (err) {
+      setFormError(
+        err instanceof ApiError
+          ? err.message
+          : "Unable to delete this writing right now."
+      );
+      setConfirmDeleteOpen(false);
+    } finally {
+      setSubmittingIntent(null);
+    }
+  }
+
   const metrics = getWordAndParagraphMetrics(body);
   const activeCoverPreview = previewObjectUrl || existingCoverUrl;
   const isCurrentlyPublished = isEdit && currentStatus !== "draft";
@@ -246,7 +298,12 @@ export function WritePage() {
   const draftLabel = isCurrentlyPublished ? "Move to Draft" : "Save Draft";
   const backHref = isEdit ? "/user/dashboard" : "/explore";
   const backLabel = isEdit ? "Back to My Writings" : "Back to Explore";
-  const authorName = user?.fullName || "Everyday Philosophy Writer";
+  const selectedTheme =
+    CANONICAL_THEMES.find((item) => item.slug === topicSlug) || null;
+  const displayAuthorName =
+    authorIdentity === "pen" && hasPenName
+      ? user?.penName || "Everyday Philosophy Writer"
+      : user?.fullName || "Everyday Philosophy Writer";
   const authorAvatar = user?.profileImageURL || "/images/default.png";
   const previewBlocks = parseProseBlocks(body);
 
@@ -275,8 +332,8 @@ export function WritePage() {
             <div className="studio-header__intro">
               <h1 className="studio-header__title">{pageHeading}</h1>
               <p className="studio-header__subtitle">
-                A quiet page for reflections, observations, and questions worth
-                sitting with.
+                A quiet, distraction-free page for reflections, observations,
+                and questions worth sitting with.
               </p>
             </div>
 
@@ -431,60 +488,123 @@ export function WritePage() {
                 )}
               </div>
 
-              <div className="studio-field studio-field--compact">
+              <div className="studio-field">
                 <div className="studio-field__header">
-                  <label htmlFor="topic" className="editorial-label">
-                    Theme
-                  </label>
-                  <span className="studio-field__counter">Optional</span>
+                  <span className="editorial-label">Theme</span>
+                  <span className="studio-field__counter">
+                    Select one core theme
+                  </span>
                 </div>
 
-                <div className="ep-theme-chips" role="group" aria-label="Suggested themes">
-                  {FOCUSED_THEMES.map((themeName) => {
-                    const slug = themeName
-                      .toLowerCase()
-                      .replace(/&/g, "")
-                      .replace(/[^a-z0-9]+/g, "-")
-                      .replace(/^-|-$/g, "");
-                    const selected =
-                      topic.trim().toLowerCase() === themeName.toLowerCase();
+                <div
+                  className="ep-theme-picker-grid"
+                  role="radiogroup"
+                  aria-label="Select writing theme"
+                >
+                  {CANONICAL_THEMES.map((themeItem) => {
+                    const selected = topicSlug === themeItem.slug;
                     return (
                       <button
-                        key={themeName}
+                        key={themeItem.slug}
                         type="button"
-                        data-topic-tone={getTopicToneKey(slug)}
-                        className={`ep-theme-chip-btn ${
+                        role="radio"
+                        aria-checked={selected}
+                        data-topic-tone={getTopicToneKey(themeItem.slug)}
+                        className={`ep-theme-picker-btn ${
                           selected ? "is-selected" : ""
                         }`}
-                        onClick={() =>
-                          setTopic(selected ? "" : themeName)
-                        }
+                        onClick={() => {
+                          setTopicSlug(themeItem.slug);
+                          if (topicError) setTopicError(null);
+                        }}
                       >
-                        {themeName}
+                        <span className="ep-theme-picker-btn__title">
+                          {themeItem.label}
+                        </span>
+                        <span className="ep-theme-picker-btn__desc">
+                          {themeItem.description}
+                        </span>
                       </button>
                     );
                   })}
                 </div>
+                {topicError && (
+                  <p className="studio-field__error" role="alert">
+                    {topicError}
+                  </p>
+                )}
+              </div>
 
-                <input
-                  type="text"
-                  id="topic"
-                  className="editorial-input"
-                  maxLength={40}
-                  value={topic}
-                  onChange={(e) => setTopic(e.target.value)}
-                  placeholder="Pick a theme above or write your own"
-                  autoComplete="off"
-                />
+              <div className="studio-field studio-field--compact">
+                <div className="studio-field__header">
+                  <span className="editorial-label">Publish Identity</span>
+                  {user && (
+                    <Link
+                      className="editorial-link--muted"
+                      to={`/user/profile/${user._id}?tab=edit`}
+                    >
+                      Manage pen name
+                    </Link>
+                  )}
+                </div>
+
+                <div
+                  className="ep-identity-toggle"
+                  role="radiogroup"
+                  aria-label="Author byline identity"
+                >
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={authorIdentity === "real"}
+                    className={`ep-identity-option ${
+                      authorIdentity === "real" ? "is-selected" : ""
+                    }`}
+                    onClick={() => setAuthorIdentity("real")}
+                  >
+                    <span className="ep-identity-option__label">Real Name</span>
+                    <span className="ep-identity-option__name">
+                      {user?.fullName || "Your name"}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={authorIdentity === "pen"}
+                    disabled={!hasPenName}
+                    className={`ep-identity-option ${
+                      authorIdentity === "pen" ? "is-selected" : ""
+                    }`}
+                    onClick={() => {
+                      if (hasPenName) setAuthorIdentity("pen");
+                    }}
+                  >
+                    <span className="ep-identity-option__label">Pen Name</span>
+                    <span className="ep-identity-option__name">
+                      {hasPenName ? user?.penName : "No pen name set"}
+                    </span>
+                  </button>
+                </div>
+
+                {!hasPenName && user && (
+                  <p className="editorial-help">
+                    Want to write under a pen name?{" "}
+                    <Link to={`/user/profile/${user._id}?tab=edit`}>
+                      Set your pen name in Profile Settings
+                    </Link>
+                    .
+                  </p>
+                )}
               </div>
 
               <div className="studio-field">
                 <div className="studio-field__header">
                   <label htmlFor="coverImage" className="editorial-label">
-                    Cover Image
+                    Optional Image
                   </label>
                   <span className="studio-field__counter">
-                    Optional &middot; Up to 8 MB
+                    Optional &middot; Text-only posts are encouraged
                   </span>
                 </div>
 
@@ -502,7 +622,7 @@ export function WritePage() {
                     className="studio-dropzone"
                     role="button"
                     tabIndex={0}
-                    aria-label="Upload optional cover image"
+                    aria-label="Upload optional image"
                     onClick={() => fileInputRef.current?.click()}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" || e.key === " ") {
@@ -514,11 +634,12 @@ export function WritePage() {
                     onDrop={handleDrop}
                   >
                     <p className="studio-dropzone__title">
-                      Add an optional cover image
+                      Attach an optional image
                     </p>
                     <p className="studio-dropzone__hint">
-                      Drag and drop an image here, or click to browse (JPG, PNG,
-                      WebP, GIF up to 8 MB).
+                      Your writing stands on its own without an image. Add one
+                      only if a photo or illustration belongs to the piece (JPG,
+                      PNG, WebP, GIF up to 8 MB).
                     </p>
                   </div>
                 ) : (
@@ -527,7 +648,7 @@ export function WritePage() {
                       <img
                         className="studio-cover-preview__img"
                         src={activeCoverPreview}
-                        alt="Selected cover image preview"
+                        alt={coverImageAlt || "Selected image preview"}
                       />
                     </div>
                     <div className="studio-cover-preview__bar">
@@ -535,7 +656,7 @@ export function WritePage() {
                         <span className="studio-cover-preview__name">
                           {selectedFile
                             ? selectedFile.name
-                            : "Current cover image"}
+                            : "Current attached image"}
                         </span>
                         {selectedFile && (
                           <span className="studio-cover-preview__size">
@@ -559,6 +680,24 @@ export function WritePage() {
                           Remove
                         </button>
                       </div>
+                    </div>
+
+                    <div
+                      className="editorial-form-group"
+                      style={{ padding: "0 1rem 1rem", marginBottom: 0 }}
+                    >
+                      <label htmlFor="coverImageAlt" className="editorial-label">
+                        Image description / caption (optional)
+                      </label>
+                      <input
+                        id="coverImageAlt"
+                        type="text"
+                        className="editorial-input"
+                        maxLength={220}
+                        value={coverImageAlt}
+                        onChange={(e) => setCoverImageAlt(e.target.value)}
+                        placeholder="Describe the image for readers and screen readers"
+                      />
                     </div>
                   </div>
                 )}
@@ -590,9 +729,14 @@ export function WritePage() {
                 className="studio-preview-card"
                 aria-label="Writing preview"
               >
-                {topic.trim() && (
+                {selectedTheme && (
                   <p className="article-topic-kicker">
-                    <span className="story-topic-link">{topic.trim()}</span>
+                    <span
+                      className="story-topic-link"
+                      data-topic-tone={getTopicToneKey(selectedTheme.slug)}
+                    >
+                      {selectedTheme.label}
+                    </span>
                   </p>
                 )}
 
@@ -609,12 +753,14 @@ export function WritePage() {
                     <img
                       className="article-author__avatar"
                       src={authorAvatar}
-                      alt={authorName}
+                      alt={displayAuthorName}
                       width={44}
                       height={44}
                     />
                     <div className="article-author__info">
-                      <span className="article-author__name">{authorName}</span>
+                      <span className="article-author__name">
+                        {displayAuthorName}
+                      </span>
                       <div className="article-author__meta">
                         <span>{formatLongDate(new Date().toISOString())}</span>
                         <span className="story-meta__sep" aria-hidden="true">
@@ -626,32 +772,24 @@ export function WritePage() {
                   </div>
                 </div>
 
-                <div className="studio-preview__cover">
-                  <div
-                    className={`story-media-frame article-cover__frame ${
-                      activeCoverPreview ? "" : "is-fallback"
-                    }`}
-                  >
-                    {activeCoverPreview && (
-                      <img
-                        className="story-media-frame__img"
-                        src={activeCoverPreview}
-                        alt="Cover image preview"
-                      />
-                    )}
-                    <div
-                      className="story-media-frame__fallback"
-                      aria-hidden="true"
-                    >
-                      <span className="story-media-frame__monogram">
-                        {getMonogram(title)}
-                      </span>
-                      <span className="story-media-frame__caption">
-                        No cover image selected
-                      </span>
-                    </div>
+                {activeCoverPreview && (
+                  <div className="studio-preview__cover">
+                    <figure className="article-cover__figure">
+                      <div className="story-media-frame article-cover__frame">
+                        <img
+                          className="story-media-frame__img"
+                          src={activeCoverPreview}
+                          alt={coverImageAlt || title || "Image preview"}
+                        />
+                      </div>
+                      {coverImageAlt.trim() && (
+                        <figcaption className="ep-article-figure-caption">
+                          {coverImageAlt.trim()}
+                        </figcaption>
+                      )}
+                    </figure>
                   </div>
-                </div>
+                )}
 
                 <div className="article-prose">
                   {previewBlocks.length > 0 ? (
@@ -704,9 +842,19 @@ export function WritePage() {
 
           <div className="studio-footer-bar">
             <p className="studio-footer-bar__meta">
-              Writing as <strong>{authorName}</strong>
+              Writing as <strong>{displayAuthorName}</strong>
             </p>
             <div className="studio-footer-bar__actions">
+              {isEdit && (
+                <button
+                  type="button"
+                  className="btn-editorial btn-editorial-ghost writing-delete__trigger"
+                  disabled={Boolean(submittingIntent)}
+                  onClick={() => setConfirmDeleteOpen(true)}
+                >
+                  Delete
+                </button>
+              )}
               <Link className="btn-editorial btn-editorial-ghost" to={backHref}>
                 Cancel
               </Link>
@@ -734,6 +882,16 @@ export function WritePage() {
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        title="Delete writing permanently?"
+        description="This essay and all of its comments and votes will be permanently removed."
+        confirmLabel="Delete permanently"
+        busy={submittingIntent === "delete"}
+        onConfirm={() => void handleConfirmDelete()}
+        onCancel={() => setConfirmDeleteOpen(false)}
+      />
     </main>
   );
 }

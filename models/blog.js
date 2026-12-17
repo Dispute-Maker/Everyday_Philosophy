@@ -19,7 +19,12 @@ const blogSchema = new Schema(
     topic: {
       type: String,
       trim: true,
-      default: "",
+      default: "Reflections",
+    },
+    topicSlug: {
+      type: String,
+      trim: true,
+      default: "reflections",
     },
     tags: {
       type: [String],
@@ -44,6 +49,11 @@ const blogSchema = new Schema(
       trim: true,
       default: "",
     },
+    authorIdentity: {
+      type: String,
+      enum: ["real", "pen"],
+      default: "real",
+    },
     isEditorial: {
       type: Boolean,
       default: false,
@@ -66,8 +76,10 @@ const blogSchema = new Schema(
 );
 
 blogSchema.index({ status: 1, createdAt: -1 });
+blogSchema.index({ status: 1, topicSlug: 1, createdAt: -1 });
 blogSchema.index({ createdBy: 1, createdAt: -1 });
 blogSchema.index({ topic: 1 });
+blogSchema.index({ title: "text", body: "text", topic: "text" });
 
 const MongooseBlog = model("blog", blogSchema);
 
@@ -88,22 +100,26 @@ function populatePublicAuthor(doc) {
     ...doc,
     status: normalizeStatus(doc.status),
     topic: typeof doc.topic === "string" ? doc.topic : "",
+    topicSlug: typeof doc.topicSlug === "string" ? doc.topicSlug : "",
     tags: Array.isArray(doc.tags) ? [...doc.tags] : [],
     slug: typeof doc.slug === "string" ? doc.slug : "",
     excerpt: typeof doc.excerpt === "string" ? doc.excerpt : "",
     coverImageAlt: typeof doc.coverImageAlt === "string" ? doc.coverImageAlt : "",
+    authorIdentity: doc.authorIdentity === "pen" ? "pen" : "real",
     isEditorial: Boolean(doc.isEditorial),
     likes: Array.isArray(doc.likes) ? [...doc.likes] : [],
     createdBy: author
       ? {
           _id: author._id,
           fullName: author.fullName,
+          penName: typeof author.penName === "string" ? author.penName : "",
           bio: typeof author.bio === "string" ? author.bio : "",
           profileImageURL: author.profileImageURL || "/images/default.png",
           isEditorialAccount: Boolean(author.isEditorialAccount),
         }
       : {
           fullName: "Everyday Philosophy Writer",
+          penName: "",
           bio: "",
           profileImageURL: "/images/default.png",
           isEditorialAccount: false,
@@ -130,9 +146,11 @@ function matchesMemoryQuery(blog, queryEntries) {
 const Blog = {
   async create(data) {
     const cleanStatus = normalizeStatus(data.status);
+    const authorIdentity = data.authorIdentity === "pen" ? "pen" : "real";
     if (isDbConnected()) {
       return MongooseBlog.create({
         ...data,
+        authorIdentity,
         status: cleanStatus,
       });
     }
@@ -140,8 +158,10 @@ const Blog = {
     const doc = {
       _id: generateId(),
       ...data,
+      authorIdentity,
       status: cleanStatus,
-      topic: typeof data.topic === "string" ? data.topic : "",
+      topic: typeof data.topic === "string" ? data.topic : "Reflections",
+      topicSlug: typeof data.topicSlug === "string" ? data.topicSlug : "reflections",
       tags: Array.isArray(data.tags) ? [...data.tags] : [],
       slug: typeof data.slug === "string" ? data.slug : "",
       excerpt: typeof data.excerpt === "string" ? data.excerpt : "",
@@ -154,18 +174,23 @@ const Blog = {
     memoryStore.blogs.push(doc);
     return doc;
   },
+
   async updateById(id, updates) {
     if (!id) return null;
     const safeUpdates = {};
     if (typeof updates.title === "string") safeUpdates.title = updates.title.trim();
     if (typeof updates.body === "string") safeUpdates.body = updates.body;
     if (typeof updates.topic === "string") safeUpdates.topic = updates.topic;
+    if (typeof updates.topicSlug === "string") safeUpdates.topicSlug = updates.topicSlug;
     if (Array.isArray(updates.tags)) safeUpdates.tags = updates.tags;
     if (typeof updates.coverImageURL === "string") {
       safeUpdates.coverImageURL = updates.coverImageURL;
     }
     if (typeof updates.coverImageAlt === "string") {
       safeUpdates.coverImageAlt = updates.coverImageAlt;
+    }
+    if (updates.authorIdentity === "pen" || updates.authorIdentity === "real") {
+      safeUpdates.authorIdentity = updates.authorIdentity;
     }
     if (typeof updates.status === "string") {
       safeUpdates.status = normalizeStatus(updates.status);
@@ -187,6 +212,7 @@ const Blog = {
       status: normalizeStatus(found.status),
     };
   },
+
   async deleteById(id) {
     if (!id) return null;
     if (isDbConnected()) {
@@ -198,6 +224,7 @@ const Blog = {
     const [removed] = memoryStore.blogs.splice(idx, 1);
     return removed;
   },
+
   async findOneBySlugOrTitle(slug, title, createdBy) {
     if (isDbConnected()) {
       const clauses = [];
@@ -214,6 +241,7 @@ const Blog = {
       ) || null
     );
   },
+
   find(query = {}) {
     if (isDbConnected()) {
       return MongooseBlog.find(query);
@@ -256,6 +284,7 @@ const Blog = {
               ...doc,
               status: normalizeStatus(doc.status),
               topic: typeof doc.topic === "string" ? doc.topic : "",
+              topicSlug: typeof doc.topicSlug === "string" ? doc.topicSlug : "",
               tags: Array.isArray(doc.tags) ? [...doc.tags] : [],
               likes: Array.isArray(doc.likes) ? [...doc.likes] : [],
             }));
@@ -264,6 +293,7 @@ const Blog = {
     };
     return chain;
   },
+
   findById(id) {
     if (isDbConnected()) {
       if (!mongoose.isValidObjectId(id)) {
@@ -285,6 +315,7 @@ const Blog = {
                 ...found,
                 status: normalizeStatus(found.status),
                 topic: typeof found.topic === "string" ? found.topic : "",
+                topicSlug: typeof found.topicSlug === "string" ? found.topicSlug : "",
                 tags: Array.isArray(found.tags) ? [...found.tags] : [],
                 likes: Array.isArray(found.likes) ? [...found.likes] : [],
               }
@@ -292,6 +323,7 @@ const Blog = {
         ).then(resolve, reject),
     };
   },
+
   async existsById(id, { publishedOnly = false } = {}) {
     if (!id || typeof id !== "string") return false;
     if (isDbConnected()) {
@@ -308,6 +340,7 @@ const Blog = {
         (!publishedOnly || isPublishedDoc(b))
     );
   },
+
   async toggleLike(blogId, userId, action = "toggle") {
     if (!blogId || !userId) return null;
     const targetBlogId = String(blogId);
@@ -390,18 +423,20 @@ const Blog = {
       likeCount: unique.length,
     };
   },
+
   async findByTopicSlug(topicSlug) {
     if (!topicSlug || typeof topicSlug !== "string") return [];
     const looseRegex = slugToLooseMatchRegex(topicSlug);
-    if (!looseRegex) return [];
 
     if (isDbConnected()) {
       const candidates = await MongooseBlog.find({
         status: { $ne: "draft" },
-        $or: [{ topic: looseRegex }, { tags: looseRegex }],
+        $or: looseRegex
+          ? [{ topicSlug }, { topic: looseRegex }, { tags: looseRegex }]
+          : [{ topicSlug }],
       })
         .sort({ createdAt: -1 })
-        .populate("createdBy", "fullName bio profileImageURL isEditorialAccount");
+        .populate("createdBy", "fullName penName bio profileImageURL isEditorialAccount");
       return candidates.filter((blog) => storyMatchesTopicSlug(blog, topicSlug));
     }
 
@@ -410,6 +445,7 @@ const Blog = {
       .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
       .map(populatePublicAuthor);
   },
+
   async search({ regex = null, topicSlug = "", authorIds = [], page = 1, limit = 9 }) {
     const hasRegex = regex instanceof RegExp;
     const hasTopic = typeof topicSlug === "string" && topicSlug.length > 0;
@@ -434,22 +470,13 @@ const Blog = {
         }
         andClauses.push({ $or: orClauses });
       }
-      if (hasTopic) {
-        const looseRegex = slugToLooseMatchRegex(topicSlug);
-        if (!looseRegex) {
-          return { blogs: [], totalCount: 0 };
-        }
-        andClauses.push({
-          $or: [{ topic: looseRegex }, { tags: looseRegex }],
-        });
-      }
 
       const filter = andClauses.length === 1 ? andClauses[0] : { $and: andClauses };
 
       if (hasTopic) {
         const candidates = await MongooseBlog.find(filter)
           .sort({ createdAt: -1 })
-          .populate("createdBy", "fullName bio profileImageURL isEditorialAccount");
+          .populate("createdBy", "fullName penName bio profileImageURL isEditorialAccount");
         const exact = candidates.filter((blog) =>
           storyMatchesTopicSlug(blog, topicSlug)
         );
@@ -465,7 +492,7 @@ const Blog = {
           .sort({ createdAt: -1 })
           .skip(skip)
           .limit(safeLimit)
-          .populate("createdBy", "fullName bio profileImageURL isEditorialAccount"),
+          .populate("createdBy", "fullName penName bio profileImageURL isEditorialAccount"),
       ]);
       return { blogs, totalCount };
     }
@@ -507,6 +534,7 @@ const Blog = {
 
     return { blogs: paged, totalCount };
   },
+
   async findByIdsOrdered(ids) {
     if (!Array.isArray(ids) || ids.length === 0) return [];
     const normalizedIds = ids.map((id) => String(id));
@@ -521,7 +549,7 @@ const Blog = {
         status: { $ne: "draft" },
       }).populate(
         "createdBy",
-        "fullName bio profileImageURL isEditorialAccount"
+        "fullName penName bio profileImageURL isEditorialAccount"
       );
       const byId = new Map(docs.map((doc) => [String(doc._id), doc]));
       return validIds.map((id) => byId.get(id)).filter(Boolean);

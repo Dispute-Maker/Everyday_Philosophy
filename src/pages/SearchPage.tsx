@@ -1,14 +1,21 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../api/client";
-import { StoryCard } from "../components/StoryCard";
+import { FeedEntryCard } from "../components/FeedEntryCard";
 import type { PostSummary, ThemeItem } from "../types";
-import { getTopicToneKey } from "../utils/editorial";
+import {
+  CANONICAL_THEMES,
+  getTopicToneKey,
+  resolveCanonicalThemeSlug,
+} from "../utils/editorial";
 
 export function SearchPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const activeQuery = (searchParams.get("q") || "").trim();
-  const activeTopicSlug = (searchParams.get("topic") || "").trim();
+  const rawTopicSlug = (searchParams.get("topic") || "").trim();
+  const activeTopicSlug = rawTopicSlug
+    ? resolveCanonicalThemeSlug(rawTopicSlug)
+    : "";
   const pageParam = parseInt(searchParams.get("page") || "1", 10);
   const currentPage = Number.isFinite(pageParam) && pageParam > 0 ? pageParam : 1;
 
@@ -57,7 +64,7 @@ export function SearchPage() {
         topic: activeTopicSlug,
         sort: "newest",
         page: currentPage,
-        limit: 9,
+        limit: 10,
       })
       .then((res) => {
         if (!active) return;
@@ -104,18 +111,11 @@ export function SearchPage() {
     );
   }
 
-  const activeTopicEntry = topics.find((t) => t.slug === activeTopicSlug);
-  const selectedTopicLabel = activeTopicEntry
-    ? activeTopicEntry.label
-    : activeTopicSlug
-      ? activeTopicSlug
-          .split("-")
-          .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-          .join(" ")
-      : "";
-
-  const gridLayout =
-    posts.length === 2 || posts.length === 4 ? "two-up" : "three-up";
+  const themeCountMap = new Map(topics.map((t) => [t.slug, t.count]));
+  const activeTopicEntry = CANONICAL_THEMES.find(
+    (t) => t.slug === activeTopicSlug
+  );
+  const selectedTopicLabel = activeTopicEntry ? activeTopicEntry.label : "";
 
   return (
     <main className="editorial-main" id="main-content">
@@ -124,21 +124,21 @@ export function SearchPage() {
           <div className="search-hero__inner">
             <p className="profile-banner__kicker">Story Archive</p>
             <h1 className="profile-banner__title" id="search-page-heading">
-              Search Stories
+              Search Writings
             </h1>
             <p className="search-hero__lead">
-              Explore published essays by headline, keyword, theme, tag, or
-              author name.
+              Explore published essays by headline, keyword, theme, or author
+              name.
             </p>
 
             <form
               className="search-page-form"
               onSubmit={handleSubmit}
               role="search"
-              aria-label="Search stories"
+              aria-label="Search writings"
             >
               <label htmlFor="search-page-input" className="sr-only">
-                Search stories by title, content, topic, or author
+                Search writings by title, content, topic, or author
               </label>
               <input
                 type="search"
@@ -156,45 +156,40 @@ export function SearchPage() {
               </button>
             </form>
 
-            {topics.length > 0 && (
-              <div
-                className="search-topic-filters"
-                aria-label="Filter by theme"
-              >
-                <span className="search-topic-filters__label">
-                  Filter by theme:
-                </span>
-                <div className="topic-filter-bar">
+            <div className="search-topic-filters" aria-label="Filter by theme">
+              <span className="search-topic-filters__label">
+                Filter by theme:
+              </span>
+              <div className="topic-filter-bar">
+                <button
+                  type="button"
+                  className={`topic-filter-chip ${
+                    !activeTopicSlug ? "is-active" : ""
+                  }`}
+                  style={{ cursor: "pointer" }}
+                  onClick={() => updateSearch({ topic: "", page: 1 })}
+                >
+                  All themes
+                </button>
+                {CANONICAL_THEMES.map((item) => (
                   <button
                     type="button"
+                    key={item.slug}
+                    data-topic-tone={getTopicToneKey(item.slug)}
                     className={`topic-filter-chip ${
-                      !activeTopicSlug ? "is-active" : ""
+                      activeTopicSlug === item.slug ? "is-active" : ""
                     }`}
                     style={{ cursor: "pointer" }}
-                    onClick={() => updateSearch({ topic: "", page: 1 })}
+                    onClick={() => updateSearch({ topic: item.slug, page: 1 })}
                   >
-                    All themes
+                    <span>{item.label}</span>
+                    <span className="topic-filter-chip__count">
+                      {themeCountMap.get(item.slug) || 0}
+                    </span>
                   </button>
-                  {topics.slice(0, 10).map((item) => (
-                    <button
-                      type="button"
-                      key={item.slug}
-                      data-topic-tone={getTopicToneKey(item.slug)}
-                      className={`topic-filter-chip ${
-                        activeTopicSlug === item.slug ? "is-active" : ""
-                      }`}
-                      style={{ cursor: "pointer" }}
-                      onClick={() => updateSearch({ topic: item.slug, page: 1 })}
-                    >
-                      <span>{item.label}</span>
-                      <span className="topic-filter-chip__count">
-                        {item.count}
-                      </span>
-                    </button>
-                  ))}
-                </div>
+                ))}
               </div>
-            )}
+            </div>
 
             <div className="search-hero__links">
               <Link className="editorial-link--muted" to="/explore?sort=newest">
@@ -218,7 +213,7 @@ export function SearchPage() {
       </section>
 
       <section className="home-section" aria-labelledby="search-results-heading">
-        <div className="page-container">
+        <div className="page-container page-container--prose">
           {error && (
             <div className="editorial-alert editorial-alert--danger" role="alert">
               {error}
@@ -261,7 +256,7 @@ export function SearchPage() {
                       ? `Results for “${activeQuery}” in ${selectedTopicLabel}`
                       : activeQuery
                         ? `Results for “${activeQuery}”`
-                        : `Stories in ${selectedTopicLabel}`}
+                        : `Writings in ${selectedTopicLabel}`}
                   </h2>
                   {activeTopicSlug && (
                     <p className="search-active-filter">
@@ -283,22 +278,22 @@ export function SearchPage() {
                       </span>
                       <Link
                         className="editorial-link--muted"
-                        to={`/topic/${encodeURIComponent(activeTopicSlug)}`}
+                        to={`/explore?topic=${encodeURIComponent(activeTopicSlug)}`}
                       >
-                        Open theme page &rarr;
+                        Open in Explore &rarr;
                       </Link>
                     </p>
                   )}
                 </div>
                 <p className="home-section__meta">
-                  {totalCount} {totalCount === 1 ? "story found" : "stories found"}
+                  {totalCount} {totalCount === 1 ? "writing found" : "writings found"}
                   {totalPages > 1 ? ` · Page ${currentPage} of ${totalPages}` : ""}
                 </p>
               </div>
 
-              <div className="reading-grid" data-grid-layout={gridLayout}>
+              <div className="ep-feed-list">
                 {posts.map((story) => (
-                  <StoryCard
+                  <FeedEntryCard
                     key={story._id}
                     story={story}
                     showAuthor
@@ -337,10 +332,10 @@ export function SearchPage() {
             <div className="empty-state">
               <h2 className="empty-state__title" id="search-results-heading">
                 {activeQuery && selectedTopicLabel
-                  ? `No stories matched “${activeQuery}” in ${selectedTopicLabel}`
+                  ? `No writings matched “${activeQuery}” in ${selectedTopicLabel}`
                   : activeQuery
-                    ? `No stories matched “${activeQuery}”`
-                    : `No stories found in ${selectedTopicLabel}`}
+                    ? `No writings matched “${activeQuery}”`
+                    : `No writings found in ${selectedTopicLabel}`}
               </h2>
               <p className="empty-state__description">
                 Try checking your spelling, clearing the theme filter, or

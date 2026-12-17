@@ -3,6 +3,7 @@ const { randomBytes } = require("crypto");
 
 // In-memory store used automatically when MongoDB is not connected
 const memoryStore = {
+  themes: [],
   users: [],
   blogs: [],
   comments: [],

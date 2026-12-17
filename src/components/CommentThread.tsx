@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { Flag, MessageSquareReply, Trash2 } from "lucide-react";
+import { Flag, MessageSquareReply, Pencil, Trash2 } from "lucide-react";
 import { api, ApiError } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import type { CommentItem } from "../types";
@@ -12,6 +12,17 @@ interface CommentThreadProps {
   totalCount: number;
   onRefreshComments: () => Promise<void>;
   onReportComment: (comment: CommentItem) => void;
+}
+
+function isCommentEdited(comment: CommentItem): boolean {
+  if (!comment.createdAt || !comment.updatedAt) return false;
+  const createdMs = new Date(comment.createdAt).getTime();
+  const updatedMs = new Date(comment.updatedAt).getTime();
+  return (
+    Number.isFinite(createdMs) &&
+    Number.isFinite(updatedMs) &&
+    updatedMs - createdMs > 15000
+  );
 }
 
 export function CommentThread({
@@ -30,6 +41,11 @@ export function CommentThread({
   const [replyText, setReplyText] = useState("");
   const [postingReply, setPostingReply] = useState(false);
   const [replyError, setReplyError] = useState<string | null>(null);
+
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editText, setEditText] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
 
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
@@ -78,11 +94,38 @@ export function CommentThread({
     }
   }
 
+  async function handleEditSubmit(e: FormEvent, commentId: string) {
+    e.preventDefault();
+    const content = editText.trim();
+    if (!content || savingEdit) return;
+
+    setSavingEdit(true);
+    setEditError(null);
+    try {
+      await api.editComment(commentId, content);
+      setEditingId(null);
+      setEditText("");
+      await onRefreshComments();
+    } catch (err) {
+      setEditError(
+        err instanceof ApiError
+          ? err.message
+          : "Unable to update comment right now."
+      );
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
   async function handleDelete(commentId: string) {
     if (deletingId) return;
     setDeletingId(commentId);
     try {
       await api.deleteComment(commentId);
+      if (editingId === commentId) {
+        setEditingId(null);
+        setEditText("");
+      }
       await onRefreshComments();
     } catch (err) {
       setError(
@@ -95,13 +138,25 @@ export function CommentThread({
     }
   }
 
-  function canDelete(comment: CommentItem) {
+  function isCommentOwner(comment: CommentItem) {
     if (!user) return false;
-    if (user.role === "ADMIN") return true;
     return Boolean(
       comment.createdBy?._id &&
         String(comment.createdBy._id) === String(user._id)
     );
+  }
+
+  function canDelete(comment: CommentItem) {
+    if (!user) return false;
+    if (user.role === "ADMIN") return true;
+    return isCommentOwner(comment);
+  }
+
+  function startEditing(comment: CommentItem) {
+    setEditError(null);
+    setActiveReplyTo(null);
+    setEditingId(comment._id);
+    setEditText(comment.content);
   }
 
   return (
@@ -195,6 +250,8 @@ export function CommentThread({
                 ? comment.replies
                 : [];
               const isReplyingHere = activeReplyTo === comment._id;
+              const isEditingHere = editingId === comment._id;
+              const owner = isCommentOwner(comment);
 
               return (
                 <article className="comment-item" key={comment._id}>
@@ -220,6 +277,11 @@ export function CommentThread({
                           {commenterName}
                         </span>
                       )}
+                      {comment.createdBy?.isEditorialAccount && (
+                        <span className="ep-feed-entry__badge">
+                          Editorial Desk
+                        </span>
+                      )}
                       {commentDate && (
                         <time
                           className="comment-item__date"
@@ -228,10 +290,57 @@ export function CommentThread({
                           {commentDate}
                         </time>
                       )}
+                      {isCommentEdited(comment) && (
+                        <span className="ep-comment-edited">(Edited)</span>
+                      )}
                     </div>
                   </header>
 
-                  <p className="comment-item__body">{comment.content}</p>
+                  {isEditingHere ? (
+                    <form
+                      className="ep-comment-edit-form"
+                      onSubmit={(e) => handleEditSubmit(e, comment._id)}
+                    >
+                      {editError && (
+                        <p className="studio-field__error" role="alert">
+                          {editError}
+                        </p>
+                      )}
+                      <label htmlFor={`edit-${comment._id}`} className="sr-only">
+                        Edit your comment
+                      </label>
+                      <textarea
+                        id={`edit-${comment._id}`}
+                        className="editorial-textarea"
+                        rows={3}
+                        maxLength={2000}
+                        value={editText}
+                        onChange={(e) => setEditText(e.target.value)}
+                        required
+                      />
+                      <div className="ep-comment-edit-form__actions">
+                        <button
+                          type="button"
+                          className="btn-editorial btn-editorial-ghost btn-editorial-sm"
+                          onClick={() => {
+                            setEditingId(null);
+                            setEditError(null);
+                          }}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          className="btn-editorial btn-editorial-primary btn-editorial-sm"
+                          disabled={savingEdit || !editText.trim()}
+                        >
+                          {savingEdit ? "Saving…" : "Save"}
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <p className="comment-item__body">{comment.content}</p>
+                  )}
 
                   <div className="ep-comment-footer">
                     {user && (
@@ -241,11 +350,23 @@ export function CommentThread({
                         onClick={() => {
                           setReplyError(null);
                           setReplyText("");
+                          setEditingId(null);
                           setActiveReplyTo(isReplyingHere ? null : comment._id);
                         }}
                       >
                         <MessageSquareReply size={14} />
                         <span>{isReplyingHere ? "Cancel reply" : "Reply"}</span>
+                      </button>
+                    )}
+
+                    {owner && !isEditingHere && (
+                      <button
+                        type="button"
+                        className="ep-comment-action"
+                        onClick={() => startEditing(comment)}
+                      >
+                        <Pencil size={13} />
+                        <span>Edit</span>
                       </button>
                     )}
 
@@ -338,6 +459,8 @@ export function CommentThread({
                           "/images/default.png";
                         const rId = reply.createdBy?._id;
                         const rDate = formatLongDate(reply.createdAt);
+                        const rOwner = isCommentOwner(reply);
+                        const isEditingReply = editingId === reply._id;
 
                         return (
                           <div className="ep-comment-reply-item" key={reply._id}>
@@ -363,6 +486,11 @@ export function CommentThread({
                                     {rName}
                                   </span>
                                 )}
+                                {reply.createdBy?.isEditorialAccount && (
+                                  <span className="ep-feed-entry__badge">
+                                    Editorial Desk
+                                  </span>
+                                )}
                                 {rDate && (
                                   <time
                                     className="comment-item__date"
@@ -373,12 +501,77 @@ export function CommentThread({
                                     {rDate}
                                   </time>
                                 )}
+                                {isCommentEdited(reply) && (
+                                  <span className="ep-comment-edited">
+                                    (Edited)
+                                  </span>
+                                )}
                               </div>
                             </header>
 
-                            <p className="comment-item__body">{reply.content}</p>
+                            {isEditingReply ? (
+                              <form
+                                className="ep-comment-edit-form"
+                                onSubmit={(e) => handleEditSubmit(e, reply._id)}
+                              >
+                                {editError && (
+                                  <p className="studio-field__error" role="alert">
+                                    {editError}
+                                  </p>
+                                )}
+                                <label
+                                  htmlFor={`edit-${reply._id}`}
+                                  className="sr-only"
+                                >
+                                  Edit your reply
+                                </label>
+                                <textarea
+                                  id={`edit-${reply._id}`}
+                                  className="editorial-textarea"
+                                  rows={3}
+                                  maxLength={2000}
+                                  value={editText}
+                                  onChange={(e) => setEditText(e.target.value)}
+                                  required
+                                />
+                                <div className="ep-comment-edit-form__actions">
+                                  <button
+                                    type="button"
+                                    className="btn-editorial btn-editorial-ghost btn-editorial-sm"
+                                    onClick={() => {
+                                      setEditingId(null);
+                                      setEditError(null);
+                                    }}
+                                  >
+                                    Cancel
+                                  </button>
+                                  <button
+                                    type="submit"
+                                    className="btn-editorial btn-editorial-primary btn-editorial-sm"
+                                    disabled={savingEdit || !editText.trim()}
+                                  >
+                                    {savingEdit ? "Saving…" : "Save"}
+                                  </button>
+                                </div>
+                              </form>
+                            ) : (
+                              <p className="comment-item__body">
+                                {reply.content}
+                              </p>
+                            )}
 
                             <div className="ep-comment-footer">
+                              {rOwner && !isEditingReply && (
+                                <button
+                                  type="button"
+                                  className="ep-comment-action"
+                                  onClick={() => startEditing(reply)}
+                                >
+                                  <Pencil size={13} />
+                                  <span>Edit</span>
+                                </button>
+                              )}
+
                               {canDelete(reply) && (
                                 <button
                                   type="button"

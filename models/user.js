@@ -62,7 +62,6 @@ function verifyPasswordRecord(plainPassword, storedHash, storedSalt) {
     };
   }
 
-  // Backward-compatible verification for legacy HMAC-SHA256 records
   const legacyCandidate = createHmac("sha256", storedSalt)
     .update(plainPassword)
     .digest("hex");
@@ -78,6 +77,17 @@ const userSchema = new Schema(
       type: String,
       required: true,
       trim: true,
+    },
+    penName: {
+      type: String,
+      trim: true,
+      default: "",
+      maxlength: 80,
+    },
+    preferredAuthorIdentity: {
+      type: String,
+      enum: ["real", "pen"],
+      default: "real",
     },
     email: {
       type: String,
@@ -164,7 +174,6 @@ userSchema.static("matchPasswordAndGenerateToken", async function (email, passwo
     throw new Error("Incorrect Email or Password");
   }
 
-  // Transparently upgrade legacy HMAC-SHA256 passwords to scrypt on login
   if (verification.needsUpgrade) {
     const upgraded = hashPasswordScrypt(password);
     if (isDbConnected()) {
@@ -218,9 +227,11 @@ function applyProjection(doc, projection) {
 }
 
 const User = {
-  async create({ fullName, email, password }) {
+  async create({ fullName, email, password, penName = "", preferredAuthorIdentity = "real" }) {
     const normalizedEmail = normalizeEmail(email);
     const cleanName = typeof fullName === "string" ? fullName.trim() : "";
+    const cleanPenName = typeof penName === "string" ? penName.trim().slice(0, 80) : "";
+    const identity = preferredAuthorIdentity === "pen" && cleanPenName ? "pen" : "real";
 
     if (isDbConnected()) {
       const existing = await MongooseUser.findOne(
@@ -234,6 +245,8 @@ const User = {
       }
       const created = await MongooseUser.create({
         fullName: cleanName,
+        penName: cleanPenName,
+        preferredAuthorIdentity: identity,
         email: normalizedEmail,
         password,
         role: "USER",
@@ -254,6 +267,8 @@ const User = {
     const doc = {
       _id: generateId(),
       fullName: cleanName,
+      penName: cleanPenName,
+      preferredAuthorIdentity: identity,
       email: normalizedEmail,
       password: hash,
       salt,
@@ -268,6 +283,7 @@ const User = {
     memoryStore.users.push(doc);
     return stripSensitiveFields(doc);
   },
+
   async findOrCreateEditorialAccount({ fullName, email, profileImageURL, bio }) {
     const normalizedEmail = normalizeEmail(email);
     const cleanName = typeof fullName === "string" ? fullName.trim() : "Everyday Philosophy";
@@ -300,6 +316,8 @@ const User = {
       }
       const created = await MongooseUser.create({
         fullName: cleanName,
+        penName: "",
+        preferredAuthorIdentity: "real",
         email: normalizedEmail,
         password: randomBytes(32).toString("hex"),
         profileImageURL: avatar,
@@ -324,6 +342,8 @@ const User = {
     const doc = {
       _id: generateId(),
       fullName: cleanName,
+      penName: "",
+      preferredAuthorIdentity: "real",
       email: normalizedEmail,
       password: hash,
       salt,
@@ -338,6 +358,7 @@ const User = {
     memoryStore.users.push(doc);
     return stripSensitiveFields(doc);
   },
+
   async findOne(query) {
     if (isDbConnected()) {
       return MongooseUser.findOne(query, "-password -salt");
@@ -348,6 +369,7 @@ const User = {
       ) || null;
     return stripSensitiveFields(found);
   },
+
   async findById(id, projection) {
     if (typeof id !== "string" && !mongoose.isValidObjectId(id)) {
       return null;
@@ -364,10 +386,20 @@ const User = {
       memoryStore.users.find((u) => String(u._id) === String(id)) || null;
     return applyProjection(found, projection);
   },
+
   async findByIdAndUpdate(id, updates) {
     const safeUpdates = {};
     if (typeof updates.fullName === "string") {
       safeUpdates.fullName = updates.fullName.trim();
+    }
+    if (typeof updates.penName === "string") {
+      safeUpdates.penName = updates.penName.trim().slice(0, 80);
+    }
+    if (
+      updates.preferredAuthorIdentity === "real" ||
+      updates.preferredAuthorIdentity === "pen"
+    ) {
+      safeUpdates.preferredAuthorIdentity = updates.preferredAuthorIdentity;
     }
     if (typeof updates.profileImageURL === "string") {
       safeUpdates.profileImageURL = updates.profileImageURL;
@@ -389,16 +421,64 @@ const User = {
     Object.assign(found, safeUpdates, { updatedAt: new Date() });
     return stripSensitiveFields(found);
   },
+
+  async updatePassword(userId, currentPassword, newPassword) {
+    if (!userId || typeof currentPassword !== "string" || typeof newPassword !== "string") {
+      return { ok: false, error: "Invalid password update request." };
+    }
+
+    let user;
+    if (isDbConnected()) {
+      if (!mongoose.isValidObjectId(userId)) {
+        return { ok: false, error: "User not found." };
+      }
+      user = await MongooseUser.findById(userId);
+    } else {
+      user = memoryStore.users.find((u) => String(u._id) === String(userId));
+    }
+
+    if (!user || user.isEditorialAccount) {
+      return { ok: false, error: "Account not found." };
+    }
+
+    const verification = verifyPasswordRecord(currentPassword, user.password, user.salt);
+    if (!verification.valid) {
+      return { ok: false, error: "Current password is incorrect." };
+    }
+
+    const { salt, hash } = hashPasswordScrypt(newPassword);
+    if (isDbConnected()) {
+      await MongooseUser.updateOne(
+        { _id: user._id },
+        { $set: { salt, password: hash } }
+      );
+    } else {
+      user.salt = salt;
+      user.password = hash;
+      user.updatedAt = new Date();
+    }
+
+    return { ok: true, user: stripSensitiveFields(user) };
+  },
+
   async findIdsByNameRegex(regex) {
     if (!(regex instanceof RegExp)) return [];
     if (isDbConnected()) {
-      const docs = await MongooseUser.find({ fullName: regex }, "_id").lean();
+      const docs = await MongooseUser.find(
+        { $or: [{ fullName: regex }, { penName: regex }] },
+        "_id"
+      ).lean();
       return docs.map((d) => d._id);
     }
     return memoryStore.users
-      .filter((u) => typeof u.fullName === "string" && regex.test(u.fullName))
+      .filter(
+        (u) =>
+          (typeof u.fullName === "string" && regex.test(u.fullName)) ||
+          (typeof u.penName === "string" && regex.test(u.penName))
+      )
       .map((u) => u._id);
   },
+
   async getBookmarkIds(userId) {
     if (!userId) return [];
     if (isDbConnected()) {
@@ -415,6 +495,7 @@ const User = {
       ? found.bookmarks.map((id) => String(id))
       : [];
   },
+
   async toggleBookmark(userId, blogId, action = "toggle") {
     if (!userId || !blogId) return null;
     const targetBlogId = String(blogId);
@@ -497,6 +578,7 @@ const User = {
       bookmarkCount: unique.length,
     };
   },
+
   async matchPasswordAndGenerateToken(email, password) {
     return MongooseUser.matchPasswordAndGenerateToken(email, password);
   },
