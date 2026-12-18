@@ -65,6 +65,22 @@ export interface CommentItem {
   replies?: CommentItem[];
 }
 
+export interface ProfileCommentItem {
+  _id: string;
+  content: string;
+  blogId: string;
+  parentCommentId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: AuthorSummary;
+  blog: {
+    _id: string;
+    title: string;
+    topic: string;
+    topicSlug: string;
+  };
+}
+
 export interface ThemeItem {
   slug: string;
   label: string;

@@ -162,7 +162,7 @@ if (mongoConfig) {
   process.exit(1);
 } else {
   console.log(
-    "[Everyday Philosophy] MONGO_URL not set — running with in-memory fallback (data is ephemeral)."
+    "[Everyday Philosophy] MONGO_URL not set — running with local file-backed persistence (.data/store.json)."
   );
   runStartupBootstrap();
 }

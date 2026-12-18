@@ -105,11 +105,6 @@ export function ModerationPage() {
                   className={`folio-tabs__link ${
                     statusFilter === opt.value ? "is-active" : ""
                   }`}
-                  style={{
-                    background: "transparent",
-                    border: 0,
-                    cursor: "pointer",
-                  }}
                   onClick={() => setStatusFilter(opt.value)}
                 >
                   {opt.label}
@@ -197,7 +192,7 @@ export function ModerationPage() {
                   </div>
 
                   <div className="ep-moderation-item__preview">
-                    <div style={{ fontSize: "0.78rem", opacity: 0.72, marginBottom: "0.3rem" }}>
+                    <div className="ep-moderation-item__author">
                       Author: {report.targetAuthorName}
                       {!report.targetExists ? " (Content already removed)" : ""}
                     </div>
@@ -205,13 +200,7 @@ export function ModerationPage() {
                   </div>
 
                   {report.details && (
-                    <p
-                      style={{
-                        margin: 0,
-                        fontSize: "0.875rem",
-                        color: "var(--color-text-secondary)",
-                      }}
-                    >
+                    <p className="ep-moderation-item__note">
                       Reporter note: &ldquo;{report.details}&rdquo;
                     </p>
                   )}
@@ -220,7 +209,7 @@ export function ModerationPage() {
                     <div className="ep-moderation-item__actions">
                       <button
                         type="button"
-                        className="btn-editorial btn-editorial-secondary btn-editorial-sm"
+                        className="ep-pill-btn ep-pill-btn--ghost"
                         disabled={busyId === report._id}
                         onClick={() => handleAction(report, "dismissed", false)}
                       >
@@ -228,7 +217,7 @@ export function ModerationPage() {
                       </button>
                       <button
                         type="button"
-                        className="btn-editorial btn-editorial-primary btn-editorial-sm"
+                        className="ep-pill-btn ep-pill-btn--primary"
                         disabled={busyId === report._id}
                         onClick={() => handleAction(report, "resolved", false)}
                       >
@@ -237,7 +226,7 @@ export function ModerationPage() {
                       {report.targetExists && (
                         <button
                           type="button"
-                          className="btn-editorial btn-editorial-danger btn-editorial-sm"
+                          className="ep-pill-btn ep-pill-btn--danger"
                           disabled={busyId === report._id}
                           onClick={() => setRemoveConfirmTarget(report)}
                         >
@@ -247,7 +236,7 @@ export function ModerationPage() {
                     </div>
                   ) : (
                     report.resolutionNote && (
-                      <p className="editorial-help" style={{ margin: 0 }}>
+                      <p className="editorial-help ep-moderation-item__resolution">
                         Resolution: {report.resolutionNote}
                         {report.reviewedBy?.fullName
                           ? ` — by ${report.reviewedBy.fullName}`

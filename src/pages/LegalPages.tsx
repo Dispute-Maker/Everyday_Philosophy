@@ -18,16 +18,14 @@ export function PrivacyPage() {
             </p>
             <h2>What We Store</h2>
             <p>
-              When you register, we store your chosen real name, optional pen
-              name, bio, profile image, and writings or drafts you explicitly
-              save. Private drafts and saved bookmarks remain visible only to
-              your signed-in account.
+              When you register, we store your chosen display name, bio, profile
+              image, and writings or drafts you explicitly save. Private drafts
+              and saved bookmarks remain visible only to your signed-in account.
             </p>
             <h2>Community Safety &amp; Control</h2>
             <p>
-              You can edit your profile, switch between real name and pen name
-              attribution, move published essays back to draft, or delete your
-              writings and comments at any time.
+              You can edit your profile, move published essays back to draft, or
+              delete your writings and comments at any time.
             </p>
             <div>
               <Link
@@ -68,9 +66,9 @@ export function TermsPage() {
             </p>
             <h2>Authentic Attribution</h2>
             <p>
-              Write under your real name or a personal pen name. Starter essays
-              published by the platform are openly labeled under the Editorial
-              Desk.
+              Publish reflections under your profile display name. Starter
+              essays published by the platform are openly labeled under the
+              Editorial Desk.
             </p>
             <div>
               <Link
@@ -109,8 +107,8 @@ export function ContactPage() {
             </p>
             <p>
               For general editorial inquiries, reach the Editorial Desk at{" "}
-              <a href="mailto:editorial@everydayphilosophy.org">
-                editorial@everydayphilosophy.org
+              <a href="mailto:officialdispute@gmail.com">
+                officialdispute@gmail.com
               </a>
               .
             </p>

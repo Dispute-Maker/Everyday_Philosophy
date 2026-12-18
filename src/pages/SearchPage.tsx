@@ -166,7 +166,6 @@ export function SearchPage() {
                   className={`topic-filter-chip ${
                     !activeTopicSlug ? "is-active" : ""
                   }`}
-                  style={{ cursor: "pointer" }}
                   onClick={() => updateSearch({ topic: "", page: 1 })}
                 >
                   All themes
@@ -179,7 +178,6 @@ export function SearchPage() {
                     className={`topic-filter-chip ${
                       activeTopicSlug === item.slug ? "is-active" : ""
                     }`}
-                    style={{ cursor: "pointer" }}
                     onClick={() => updateSearch({ topic: item.slug, page: 1 })}
                   >
                     <span>{item.label}</span>
@@ -262,13 +260,7 @@ export function SearchPage() {
                     <p className="search-active-filter">
                       <button
                         type="button"
-                        className="editorial-link--muted"
-                        style={{
-                          background: "transparent",
-                          border: 0,
-                          padding: 0,
-                          cursor: "pointer",
-                        }}
+                        className="editorial-link--muted ep-text-action-btn"
                         onClick={() => updateSearch({ topic: "", page: 1 })}
                       >
                         Clear theme filter

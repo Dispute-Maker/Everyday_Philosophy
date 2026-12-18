@@ -38,3 +38,7 @@ Thumbs.db
 # User uploads
 public/uploads/*
 !public/uploads/.gitkeep
+
+# Local persistent fallback database
+.data/
+

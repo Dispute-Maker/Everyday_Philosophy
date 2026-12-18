@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Search, X } from "lucide-react";
 import { api, ApiError } from "../api/client";
 import { FeedEntryCard } from "../components/FeedEntryCard";
@@ -23,6 +23,7 @@ const EXPLORE_BATCH_SIZE = 6;
 
 export function ExplorePage() {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const { slug: routeTopicSlug } = useParams<{ slug?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -73,10 +74,15 @@ export function ExplorePage() {
       if (activeSort !== "recommended") params.set("sort", activeSort);
       if (activeTopicSlug) params.set("topic", activeTopicSlug);
       if (trimmed) params.set("q", trimmed);
-      setSearchParams(params);
+      if (routeTopicSlug) {
+        const qs = params.toString();
+        navigate(`/explore${qs ? `?${qs}` : ""}`, { replace: true });
+      } else {
+        setSearchParams(params);
+      }
     }, 280);
     return () => window.clearTimeout(timer);
-  }, [searchInput, urlQuery, activeSort, activeTopicSlug, setSearchParams]);
+  }, [searchInput, urlQuery, activeSort, activeTopicSlug, routeTopicSlug, navigate, setSearchParams]);
 
   // Load initial batch whenever sort, topic, or search query changes
   useEffect(() => {
@@ -234,6 +240,11 @@ export function ExplorePage() {
     if (nextSort && nextSort !== "recommended") params.set("sort", nextSort);
     if (nextTopic) params.set("topic", nextTopic);
     if (nextQ.trim()) params.set("q", nextQ.trim());
+    if (routeTopicSlug) {
+      const qs = params.toString();
+      navigate(`/explore${qs ? `?${qs}` : ""}`);
+      return;
+    }
     setSearchParams(params);
   }
 
@@ -553,19 +564,10 @@ export function ExplorePage() {
                       <button
                         key={theme.slug}
                         type="button"
-                        className="ep-sidebar-item"
+                        className="ep-sidebar-item ep-sidebar-item--btn"
                         onClick={() =>
                           updateExploreParams({ topic: theme.slug })
                         }
-                        style={{
-                          background: "transparent",
-                          border: 0,
-                          borderBottom: "1px solid var(--color-border)",
-                          textAlign: "left",
-                          cursor: "pointer",
-                          width: "100%",
-                          paddingInline: 0,
-                        }}
                       >
                         <span className="ep-sidebar-item__title">
                           {theme.label}

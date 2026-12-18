@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { X } from "lucide-react";
 import { api, ApiError } from "../api/client";
+import { EditorialSelect } from "./EditorialSelect";
 
 const REPORT_REASONS = [
   { value: "harassment", label: "Harassment or personal attack" },
@@ -108,7 +109,7 @@ export function ReportModal({
         </div>
 
         {targetLabel && (
-          <p className="editorial-help" style={{ marginBottom: "1rem" }}>
+          <p className="ep-modal__target">
             Flagging: <strong>{targetLabel}</strong>
           </p>
         )}
@@ -121,7 +122,7 @@ export function ReportModal({
             <div className="ep-modal__actions">
               <button
                 type="button"
-                className="btn-editorial btn-editorial-primary btn-editorial-sm"
+                className="ep-pill-btn ep-pill-btn--primary ep-pill-btn--lg"
                 onClick={onClose}
               >
                 Done
@@ -129,42 +130,37 @@ export function ReportModal({
             </div>
           </div>
         ) : (
-          <form onSubmit={handleSubmit}>
+          <form className="ep-modal__form" onSubmit={handleSubmit}>
             {error && (
               <div
                 className="editorial-alert editorial-alert--danger"
                 role="alert"
-                style={{ marginBottom: "1rem" }}
               >
                 {error}
               </div>
             )}
 
-            <div className="editorial-form-group">
-              <label htmlFor="report-reason" className="editorial-label">
+            <div className="ep-edit-field">
+              <label htmlFor="report-reason" className="ep-edit-label">
                 Reason
               </label>
-              <select
+              <EditorialSelect
                 id="report-reason"
-                className="editorial-input"
+                ariaLabel="Report reason"
                 value={reason}
-                onChange={(e) => setReason(e.target.value)}
-              >
-                {REPORT_REASONS.map((item) => (
-                  <option key={item.value} value={item.value}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
+                onChange={setReason}
+                variant="field"
+                options={REPORT_REASONS}
+              />
             </div>
 
-            <div className="editorial-form-group">
-              <label htmlFor="report-details" className="editorial-label">
+            <div className="ep-edit-field">
+              <label htmlFor="report-details" className="ep-edit-label">
                 Additional context (optional)
               </label>
               <textarea
                 id="report-details"
-                className="editorial-textarea"
+                className="ep-edit-textarea"
                 rows={3}
                 maxLength={600}
                 value={details}
@@ -176,14 +172,14 @@ export function ReportModal({
             <div className="ep-modal__actions">
               <button
                 type="button"
-                className="btn-editorial btn-editorial-ghost btn-editorial-sm"
+                className="ep-pill-btn ep-pill-btn--ghost"
                 onClick={onClose}
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="btn-editorial btn-editorial-primary btn-editorial-sm"
+                className="ep-pill-btn ep-pill-btn--primary"
                 disabled={submitting}
               >
                 {submitting ? "Submitting…" : "Submit Report"}
@@ -255,12 +251,12 @@ export function ConfirmDialog({
           </button>
         </div>
 
-        <p style={{ margin: 0, lineHeight: 1.6 }}>{description}</p>
+        <p className="ep-modal__description">{description}</p>
 
         <div className="ep-modal__actions">
           <button
             type="button"
-            className="btn-editorial btn-editorial-ghost btn-editorial-sm"
+            className="ep-pill-btn ep-pill-btn--ghost"
             disabled={busy}
             onClick={onCancel}
           >
@@ -268,7 +264,7 @@ export function ConfirmDialog({
           </button>
           <button
             type="button"
-            className="btn-editorial btn-editorial-sm writing-delete__confirm-btn"
+            className="ep-pill-btn ep-pill-btn--danger"
             disabled={busy}
             onClick={onConfirm}
           >

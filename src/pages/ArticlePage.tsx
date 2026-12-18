@@ -69,6 +69,9 @@ export function ArticlePage() {
     const data = await api.getPost(id);
     setComments(data.comments);
     setCommentCount(data.commentCount);
+    setPost((prev) =>
+      prev ? { ...prev, commentCount: data.commentCount } : prev
+    );
   }, [id]);
 
   useEffect(() => {
@@ -114,7 +117,7 @@ export function ArticlePage() {
   if (error || !post) {
     return (
       <main className="article-main">
-        <div className="page-container" style={{ paddingBlock: "4rem" }}>
+        <div className="page-container ep-state-shell">
           <section className="empty-state">
             <h1 className="empty-state__title">Writing Not Found</h1>
             <p className="empty-state__description">
@@ -157,7 +160,7 @@ export function ArticlePage() {
   return (
     <>
       <div
-        className="reading-progress"
+        className={`reading-progress${progress > 0 ? " is-visible" : ""}`}
         role="progressbar"
         aria-label="Reading progress"
         aria-valuemin={0}
@@ -241,6 +244,11 @@ export function ArticlePage() {
                     width={44}
                     height={44}
                     referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      if (!e.currentTarget.src.endsWith("/images/default.png")) {
+                        e.currentTarget.src = "/images/default.png";
+                      }
+                    }}
                   />
                   <div className="article-author__info">
                     {authorId ? (

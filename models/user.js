@@ -6,7 +6,12 @@ const {
   timingSafeEqual,
 } = require("crypto");
 const { createTokenForUser } = require("../services/authentication");
-const { memoryStore, isDbConnected, generateId } = require("../services/memoryStore");
+const {
+  memoryStore,
+  isDbConnected,
+  generateId,
+  persistMemoryStore,
+} = require("../services/memoryStore");
 const { model, Schema } = mongoose;
 
 const SCRYPT_PREFIX = "scrypt$";
@@ -192,6 +197,7 @@ userSchema.static("matchPasswordAndGenerateToken", async function (email, passwo
       user.password = upgraded.hash;
       user.email = normalizedEmail;
       user.updatedAt = new Date();
+      persistMemoryStore();
     }
   }
 
@@ -214,6 +220,22 @@ function applyProjection(doc, projection) {
     return stripSensitiveFields(doc);
   }
   const fields = projection.trim().split(/\s+/).filter(Boolean);
+  if (fields.length === 0) {
+    return stripSensitiveFields(doc);
+  }
+
+  const isExclusionOnly = fields.every((field) => field.startsWith("-"));
+  if (isExclusionOnly) {
+    const plain = stripSensitiveFields(doc);
+    for (const field of fields) {
+      const name = field.slice(1);
+      if (name && name !== "_id") {
+        delete plain[name];
+      }
+    }
+    return plain;
+  }
+
   const projected = { _id: doc._id };
   for (const field of fields) {
     if (field.startsWith("-") || field === "password" || field === "salt") {
@@ -281,6 +303,7 @@ const User = {
       updatedAt: new Date(),
     };
     memoryStore.users.push(doc);
+    persistMemoryStore();
     return stripSensitiveFields(doc);
   },
 
@@ -332,9 +355,22 @@ const User = {
       (u) => normalizeEmail(u.email) === normalizedEmail
     );
     if (existingMemory) {
-      existingMemory.isEditorialAccount = true;
-      existingMemory.profileImageURL = avatar;
-      if (cleanBio) existingMemory.bio = cleanBio;
+      let changed = false;
+      if (!existingMemory.isEditorialAccount) {
+        existingMemory.isEditorialAccount = true;
+        changed = true;
+      }
+      if (existingMemory.profileImageURL !== avatar) {
+        existingMemory.profileImageURL = avatar;
+        changed = true;
+      }
+      if (cleanBio && existingMemory.bio !== cleanBio) {
+        existingMemory.bio = cleanBio;
+        changed = true;
+      }
+      if (changed) {
+        persistMemoryStore();
+      }
       return stripSensitiveFields(existingMemory);
     }
 
@@ -356,6 +392,7 @@ const User = {
       updatedAt: new Date("2026-01-15T09:00:00Z"),
     };
     memoryStore.users.push(doc);
+    persistMemoryStore();
     return stripSensitiveFields(doc);
   },
 
@@ -419,6 +456,7 @@ const User = {
     const found = memoryStore.users.find((u) => String(u._id) === String(id));
     if (!found) return null;
     Object.assign(found, safeUpdates, { updatedAt: new Date() });
+    persistMemoryStore();
     return stripSensitiveFields(found);
   },
 
@@ -456,6 +494,7 @@ const User = {
       user.salt = salt;
       user.password = hash;
       user.updatedAt = new Date();
+      persistMemoryStore();
     }
 
     return { ok: true, user: stripSensitiveFields(user) };
@@ -572,11 +611,39 @@ const User = {
 
     found.bookmarks = unique;
     found.updatedAt = new Date();
+    persistMemoryStore();
 
     return {
       bookmarked: shouldBookmark,
       bookmarkCount: unique.length,
     };
+  },
+
+  async removeBookmarkEverywhere(blogId) {
+    if (!blogId) return;
+    const targetBlogId = String(blogId);
+
+    if (isDbConnected()) {
+      if (!mongoose.isValidObjectId(targetBlogId)) return;
+      await MongooseUser.updateMany(
+        { bookmarks: targetBlogId },
+        { $pull: { bookmarks: targetBlogId } }
+      );
+      return;
+    }
+
+    let changed = false;
+    for (const u of memoryStore.users) {
+      if (!Array.isArray(u.bookmarks) || u.bookmarks.length === 0) continue;
+      const filtered = u.bookmarks.filter((id) => String(id) !== targetBlogId);
+      if (filtered.length !== u.bookmarks.length) {
+        u.bookmarks = filtered;
+        changed = true;
+      }
+    }
+    if (changed) {
+      persistMemoryStore();
+    }
   },
 
   async matchPasswordAndGenerateToken(email, password) {

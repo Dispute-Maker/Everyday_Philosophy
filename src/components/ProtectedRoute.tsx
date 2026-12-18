@@ -35,7 +35,7 @@ export function ProtectedRoute({
   if (requireAdmin && user.role !== "ADMIN") {
     return (
       <main className="editorial-main">
-        <div className="page-container" style={{ paddingBlock: "4rem" }}>
+        <div className="page-container ep-state-shell">
           <section className="empty-state">
             <h1 className="empty-state__title">Moderator Access Required</h1>
             <p className="empty-state__description">

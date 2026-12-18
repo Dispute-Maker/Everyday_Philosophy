@@ -123,6 +123,11 @@ export function MyWritingsPage() {
                 width={92}
                 height={92}
                 referrerPolicy="no-referrer"
+                onError={(e) => {
+                  if (!e.currentTarget.src.endsWith("/images/default.png")) {
+                    e.currentTarget.src = "/images/default.png";
+                  }
+                }}
               />
               <div className="profile-banner__copy">
                 <p className="profile-banner__kicker">My Writings</p>
@@ -230,11 +235,6 @@ export function MyWritingsPage() {
                   className={`folio-tabs__link ${
                     activeTab === "published" ? "is-active" : ""
                   }`}
-                  style={{
-                    background: "transparent",
-                    border: 0,
-                    cursor: "pointer",
-                  }}
                   onClick={() => setSearchParams({ tab: "published" })}
                 >
                   Published ({published.length})
@@ -246,11 +246,6 @@ export function MyWritingsPage() {
                   className={`folio-tabs__link ${
                     activeTab === "drafts" ? "is-active" : ""
                   }`}
-                  style={{
-                    background: "transparent",
-                    border: 0,
-                    cursor: "pointer",
-                  }}
                   onClick={() => setSearchParams({ tab: "drafts" })}
                 >
                   Drafts ({drafts.length})
@@ -373,7 +368,7 @@ export function MyWritingsPage() {
 
                     <div className="writing-row__actions">
                       <Link
-                        className="btn-editorial btn-editorial-secondary btn-editorial-sm"
+                        className="ep-pill-btn ep-pill-btn--ghost"
                         to={`/blog/${item._id}/edit`}
                       >
                         Edit
@@ -382,7 +377,7 @@ export function MyWritingsPage() {
                       {item.isDraft ? (
                         <>
                           <Link
-                            className="btn-editorial btn-editorial-ghost btn-editorial-sm"
+                            className="ep-pill-btn ep-pill-btn--ghost"
                             to={`/blog/${item._id}`}
                           >
                             Preview
@@ -390,7 +385,7 @@ export function MyWritingsPage() {
                           {hasBody && (
                             <button
                               type="button"
-                              className="btn-editorial btn-editorial-primary btn-editorial-sm"
+                              className="ep-pill-btn ep-pill-btn--primary"
                               disabled={isItemBusy}
                               onClick={() =>
                                 handleStatusToggle(item, "published")
@@ -403,14 +398,14 @@ export function MyWritingsPage() {
                       ) : (
                         <>
                           <Link
-                            className="btn-editorial btn-editorial-ghost btn-editorial-sm"
+                            className="ep-pill-btn ep-pill-btn--ghost"
                             to={`/blog/${item._id}`}
                           >
                             Read
                           </Link>
                           <button
                             type="button"
-                            className="btn-editorial btn-editorial-ghost btn-editorial-sm"
+                            className="ep-pill-btn ep-pill-btn--ghost"
                             disabled={isItemBusy}
                             onClick={() => handleStatusToggle(item, "draft")}
                           >
@@ -421,7 +416,7 @@ export function MyWritingsPage() {
 
                       <button
                         type="button"
-                        className="btn-editorial btn-editorial-ghost btn-editorial-sm writing-delete__trigger"
+                        className="ep-pill-btn ep-pill-btn--danger-ghost"
                         disabled={isItemBusy}
                         onClick={() => setDeleteTarget(item)}
                       >

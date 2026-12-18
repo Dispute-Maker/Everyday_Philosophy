@@ -1,7 +1,6 @@
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import {
-  ChevronDown,
   Flag,
   Minus,
   Pencil,
@@ -18,6 +17,7 @@ import {
   formatLongDate,
   formatShortDate,
 } from "../utils/editorial";
+import { EditorialSelect } from "./EditorialSelect";
 import { SmoothCommentIcon, SmoothShareIcon } from "./SmoothIcons";
 
 interface CommentThreadProps {
@@ -291,9 +291,8 @@ export function CommentThread({
 
         {error && (
           <div
-            className="editorial-alert editorial-alert--danger"
+            className="editorial-alert editorial-alert--danger ep-alert-mb"
             role="alert"
-            style={{ marginBottom: "1rem" }}
           >
             {error}
           </div>
@@ -378,28 +377,20 @@ export function CommentThread({
 
         {comments.length > 0 && (
           <div className="ep-comments-toolbar">
-            <label className="ep-comments-sort">
+            <div className="ep-comments-sort">
               <span className="ep-comments-sort__label">Sort by:</span>
-              <span className="ep-comments-sort__select-wrap">
-                <select
-                  className="ep-comments-sort__select"
-                  value={sortBy}
-                  onChange={(e) =>
-                    setSortBy(e.target.value as CommentSortOption)
-                  }
-                  aria-label="Sort comments"
-                >
-                  <option value="newest">Newest</option>
-                  <option value="discussed">Most replies</option>
-                  <option value="oldest">Oldest</option>
-                </select>
-                <ChevronDown
-                  size={14}
-                  className="ep-comments-sort__chevron"
-                  aria-hidden="true"
-                />
-              </span>
-            </label>
+              <EditorialSelect<CommentSortOption>
+                ariaLabel="Sort comments"
+                value={sortBy}
+                onChange={setSortBy}
+                variant="pill"
+                options={[
+                  { value: "newest", label: "Newest" },
+                  { value: "discussed", label: "Most replies" },
+                  { value: "oldest", label: "Oldest" },
+                ]}
+              />
+            </div>
 
             <div className="ep-comments-search">
               <Search
@@ -483,6 +474,11 @@ export function CommentThread({
                         width={32}
                         height={32}
                         referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          if (!e.currentTarget.src.endsWith("/images/default.png")) {
+                            e.currentTarget.src = "/images/default.png";
+                          }
+                        }}
                       />
                     )}
                     {!isCollapsed && (
@@ -711,9 +707,8 @@ export function CommentThread({
                             </label>
                             {replyError && (
                               <p
-                                className="studio-field__error"
+                                className="studio-field__error ep-alert-mb-sm"
                                 role="alert"
-                                style={{ marginBottom: "0.5rem" }}
                               >
                                 {replyError}
                               </p>
@@ -787,6 +782,11 @@ export function CommentThread({
                                       width={26}
                                       height={26}
                                       referrerPolicy="no-referrer"
+                                      onError={(e) => {
+                                        if (!e.currentTarget.src.endsWith("/images/default.png")) {
+                                          e.currentTarget.src = "/images/default.png";
+                                        }
+                                      }}
                                     />
                                   </div>
 

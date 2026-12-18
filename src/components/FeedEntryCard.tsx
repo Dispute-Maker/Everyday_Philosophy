@@ -70,6 +70,11 @@ export function FeedEntryCard({
               width={28}
               height={28}
               referrerPolicy="no-referrer"
+              onError={(e) => {
+                if (!e.currentTarget.src.endsWith("/images/default.png")) {
+                  e.currentTarget.src = "/images/default.png";
+                }
+              }}
             />
             {authorId ? (
               <Link

@@ -60,7 +60,7 @@ function getPageThemeForPath(pathname: string): string {
 function NotFoundPage() {
   return (
     <main className="editorial-main" id="main-content">
-      <div className="page-container" style={{ paddingBlock: "4rem" }}>
+      <div className="page-container ep-state-shell">
         <section className="empty-state">
           <h1 className="empty-state__title">Page not found</h1>
           <p className="empty-state__description">

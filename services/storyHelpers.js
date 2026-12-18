@@ -252,17 +252,13 @@ function expectsJsonResponse(req) {
   );
 }
 
-function resolveAuthorDisplayName(createdBy, authorIdentity = "real") {
+function resolveAuthorDisplayName(createdBy) {
   if (!createdBy || typeof createdBy !== "object") {
     return "Everyday Philosophy Writer";
   }
-  const penName = typeof createdBy.penName === "string" ? createdBy.penName.trim() : "";
   const fullName =
     typeof createdBy.fullName === "string" ? createdBy.fullName.trim() : "";
-  if (authorIdentity === "pen" && penName) {
-    return penName;
-  }
-  return fullName || penName || "Everyday Philosophy Writer";
+  return fullName || "Everyday Philosophy Writer";
 }
 
 function decorateStory(

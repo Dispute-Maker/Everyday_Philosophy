@@ -1,6 +1,11 @@
 const mongoose = require("mongoose");
 const { model, Schema } = mongoose;
-const { memoryStore, isDbConnected, generateId } = require("../services/memoryStore");
+const {
+  memoryStore,
+  isDbConnected,
+  generateId,
+  persistMemoryStore,
+} = require("../services/memoryStore");
 
 const commentSchema = new Schema(
   {
@@ -79,6 +84,7 @@ const Comment = {
       updatedAt: new Date(),
     };
     memoryStore.comments.push(doc);
+    persistMemoryStore();
     return populateComment(doc);
   },
 
@@ -113,6 +119,7 @@ const Comment = {
     if (!found) return null;
     found.content = trimmed;
     found.updatedAt = new Date();
+    persistMemoryStore();
     return populateComment(found);
   },
 
@@ -187,6 +194,74 @@ const Comment = {
     return map;
   },
 
+  async findByUser(userId) {
+    if (!userId) return [];
+    const targetUserId = String(userId);
+
+    if (isDbConnected()) {
+      if (!mongoose.isValidObjectId(targetUserId)) return [];
+      const docs = await MongooseComment.find({ createdBy: targetUserId })
+        .sort({ createdAt: -1 })
+        .limit(60)
+        .populate("blogId", "title topic topicSlug status")
+        .populate("createdBy", "fullName penName profileImageURL isEditorialAccount")
+        .lean();
+
+      return docs
+        .filter(
+          (doc) =>
+            doc.blogId &&
+            typeof doc.blogId === "object" &&
+            doc.blogId.status !== "draft"
+        )
+        .map((doc) => ({
+          ...doc,
+          _id: String(doc._id),
+          blog: {
+            _id: String(doc.blogId._id),
+            title: doc.blogId.title || "Untitled writing",
+            topic: doc.blogId.topic || "",
+            topicSlug: doc.blogId.topicSlug || "",
+          },
+          blogId: String(doc.blogId._id),
+          parentCommentId: doc.parentCommentId
+            ? String(doc.parentCommentId)
+            : null,
+        }));
+    }
+
+    const blogMap = new Map(
+      memoryStore.blogs
+        .filter((b) => b && b.status !== "draft")
+        .map((b) => [String(b._id), b])
+    );
+
+    return memoryStore.comments
+      .filter(
+        (c) =>
+          String(c.createdBy) === targetUserId && blogMap.has(String(c.blogId))
+      )
+      .sort(
+        (a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)
+      )
+      .slice(0, 60)
+      .map((c) => {
+        const blog = blogMap.get(String(c.blogId));
+        const populated = populateComment(c);
+        return {
+          ...populated,
+          _id: String(populated._id),
+          blogId: String(blog._id),
+          blog: {
+            _id: String(blog._id),
+            title: blog.title || "Untitled writing",
+            topic: blog.topic || "",
+            topicSlug: blog.topicSlug || "",
+          },
+        };
+      });
+  },
+
   async deleteWithReplies(commentId) {
     if (!commentId) return { deletedCount: 0 };
     const target = String(commentId);
@@ -208,6 +283,9 @@ const Comment = {
         deletedCount += 1;
       }
     }
+    if (deletedCount > 0) {
+      persistMemoryStore();
+    }
     return { deletedCount };
   },
 
@@ -219,10 +297,15 @@ const Comment = {
       return;
     }
     const target = String(blogId);
+    let removed = false;
     for (let i = memoryStore.comments.length - 1; i >= 0; i -= 1) {
       if (String(memoryStore.comments[i].blogId) === target) {
         memoryStore.comments.splice(i, 1);
+        removed = true;
       }
+    }
+    if (removed) {
+      persistMemoryStore();
     }
   },
 };

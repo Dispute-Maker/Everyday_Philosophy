@@ -214,8 +214,6 @@ router.post("/auth/signup", authRateLimiter, async (req, res, next) => {
 
     const fullName =
       typeof req.body.fullName === "string" ? req.body.fullName.trim() : "";
-    const penName =
-      typeof req.body.penName === "string" ? req.body.penName.trim() : "";
     const email =
       typeof req.body.email === "string"
         ? req.body.email.trim().toLowerCase()
@@ -225,18 +223,12 @@ router.post("/auth/signup", authRateLimiter, async (req, res, next) => {
 
     if (!fullName || !email || !password) {
       return res.status(400).json({
-        error:
-          "Please fill in your name or pen name, email address, and password.",
+        error: "Please fill in your display name, email address, and password.",
       });
     }
     if (fullName.length > 100) {
       return res.status(400).json({
         error: "Name must be 100 characters or fewer.",
-      });
-    }
-    if (penName.length > MAX_PEN_NAME_LENGTH) {
-      return res.status(400).json({
-        error: `Pen name must be ${MAX_PEN_NAME_LENGTH} characters or fewer.`,
       });
     }
     if (email.length > 254 || !EMAIL_PATTERN.test(email)) {
@@ -255,8 +247,8 @@ router.post("/auth/signup", authRateLimiter, async (req, res, next) => {
 
     const createdUser = await User.create({
       fullName,
-      penName,
-      preferredAuthorIdentity: penName ? "pen" : "real",
+      penName: "",
+      preferredAuthorIdentity: "real",
       email,
       password,
     });
@@ -524,8 +516,6 @@ router.post(
         typeof req.body.coverImageAlt === "string"
           ? req.body.coverImageAlt.replace(/\s+/g, " ").trim().slice(0, MAX_ALT_LENGTH)
           : "";
-      const requestedIdentity =
-        req.body.authorIdentity === "pen" ? "pen" : "real";
       const rawStatus =
         req.body.status === "draft" || req.body.intent === "draft"
           ? "draft"
@@ -588,14 +578,6 @@ router.post(
       const finalTheme =
         canonicalTheme || resolveCanonicalTheme("reflections", { strict: false });
 
-      if (requestedIdentity === "pen" && !(req.user.penName || "").trim()) {
-        cleanupUploadedFile(req.file);
-        return res.status(400).json({
-          error:
-            "Add a pen name in your profile settings before publishing under a pen name.",
-        });
-      }
-
       let coverImageURL = "";
       if (req.file) {
         coverImageURL =
@@ -609,7 +591,7 @@ router.post(
         topicSlug: finalTheme.slug,
         tags,
         status: rawStatus,
-        authorIdentity: requestedIdentity,
+        authorIdentity: "real",
         createdBy: req.user._id,
         coverImageURL,
         coverImageAlt: coverImageURL ? rawCoverAlt : "",
@@ -737,23 +719,6 @@ async function handleUpdatePost(req, res, next) {
     const finalTheme =
       canonicalTheme || resolveCanonicalTheme("reflections", { strict: false });
 
-    const requestedIdentity =
-      req.body.authorIdentity === "pen"
-        ? "pen"
-        : req.body.authorIdentity === "real"
-          ? "real"
-          : existingBlog.authorIdentity === "pen"
-            ? "pen"
-            : "real";
-
-    if (requestedIdentity === "pen" && !(req.user.penName || "").trim()) {
-      cleanupUploadedFile(req.file);
-      return res.status(400).json({
-        error:
-          "Add a pen name in your profile settings before publishing under a pen name.",
-      });
-    }
-
     const previousCoverURL = existingBlog.coverImageURL;
     const updates = {
       title,
@@ -762,7 +727,7 @@ async function handleUpdatePost(req, res, next) {
       topicSlug: finalTheme.slug,
       tags,
       status,
-      authorIdentity: requestedIdentity,
+      authorIdentity: "real",
     };
 
     if (typeof req.body.coverImageAlt === "string") {
@@ -886,6 +851,7 @@ router.delete(
         Blog.deleteById(req.params.id),
         Comment.deleteByBlogId(req.params.id),
         Vote.deleteByBlogId(req.params.id),
+        User.removeBookmarkEverywhere(req.params.id),
       ]);
 
       if (coverURL) {
@@ -1166,7 +1132,10 @@ router.get("/me/writings", requireAuthentication, async (req, res, next) => {
       User.getBookmarkIds(req.user._id),
     ]);
 
-    const enriched = await enrichStories(userBlogs, req.user._id);
+    const [enriched, savedPublished] = await Promise.all([
+      enrichStories(userBlogs, req.user._id),
+      bookmarkIds.length > 0 ? Blog.findByIdsOrdered(bookmarkIds) : Promise.resolve([]),
+    ]);
     const drafts = enriched
       .filter((story) => story.isDraft)
       .sort(
@@ -1185,7 +1154,7 @@ router.get("/me/writings", requireAuthentication, async (req, res, next) => {
     return res.json({
       published,
       drafts,
-      bookmarkCount: bookmarkIds.length,
+      bookmarkCount: savedPublished.length,
     });
   } catch (err) {
     return next(err);
@@ -1237,18 +1206,6 @@ router.patch(
         typeof req.body.fullName === "string"
           ? req.body.fullName.trim()
           : plainCurrent.fullName;
-      const penName =
-        typeof req.body.penName === "string"
-          ? req.body.penName.trim()
-          : plainCurrent.penName || "";
-      const preferredAuthorIdentity =
-        req.body.preferredAuthorIdentity === "pen"
-          ? "pen"
-          : req.body.preferredAuthorIdentity === "real"
-            ? "real"
-            : plainCurrent.preferredAuthorIdentity === "pen"
-              ? "pen"
-              : "real";
       const bio =
         typeof req.body.bio === "string"
           ? req.body.bio.replace(/\s+/g, " ").trim()
@@ -1258,20 +1215,6 @@ router.patch(
         cleanupUploadedFile(req.file);
         return res.status(400).json({
           error: "Please enter a name between 1 and 100 characters.",
-        });
-      }
-
-      if (penName.length > MAX_PEN_NAME_LENGTH) {
-        cleanupUploadedFile(req.file);
-        return res.status(400).json({
-          error: `Pen name must be ${MAX_PEN_NAME_LENGTH} characters or fewer.`,
-        });
-      }
-
-      if (preferredAuthorIdentity === "pen" && !penName) {
-        cleanupUploadedFile(req.file);
-        return res.status(400).json({
-          error: "Enter a pen name before choosing it as your default author identity.",
         });
       }
 
@@ -1285,8 +1228,8 @@ router.patch(
       const previousProfileImageURL = plainCurrent.profileImageURL;
       const updates = {
         fullName,
-        penName,
-        preferredAuthorIdentity: penName ? preferredAuthorIdentity : "real",
+        penName: "",
+        preferredAuthorIdentity: "real",
         bio,
       };
       const removeProfileImage =
@@ -1385,17 +1328,47 @@ router.get("/users/:id", async (req, res, next) => {
       return res.status(404).json({ error: "Author not found." });
     }
 
-    const authorBlogs = await Blog.find({
-      createdBy: author._id,
-      status: { $ne: "draft" },
-    })
-      .sort({ createdAt: -1 })
-      .populate("createdBy", "fullName penName bio profileImageURL isEditorialAccount");
+    const viewerId = req.user ? req.user._id : null;
+    const isOwner = Boolean(req.user && String(req.user._id) === String(author._id));
 
-    const enrichedPosts = await enrichStories(
-      authorBlogs,
-      req.user ? req.user._id : null
-    );
+    const [authorBlogs, authorComments] = await Promise.all([
+      Blog.find({
+        createdBy: author._id,
+        status: { $ne: "draft" },
+      })
+        .sort({ createdAt: -1 })
+        .populate("createdBy", "fullName penName bio profileImageURL isEditorialAccount"),
+      Comment.findByUser(author._id),
+    ]);
+
+    const enrichedPosts = await enrichStories(authorBlogs, viewerId);
+
+    let savedPosts = [];
+    let upvotedPosts = [];
+    let downvotedPosts = [];
+    let draftCount = 0;
+
+    if (isOwner) {
+      const [bookmarkIds, upvotedIds, downvotedIds, ownerDrafts] = await Promise.all([
+        User.getBookmarkIds(author._id),
+        Vote.findBlogIdsByUser(author._id, 1),
+        Vote.findBlogIdsByUser(author._id, -1),
+        Blog.find({ createdBy: author._id, status: "draft" }),
+      ]);
+      draftCount = Array.isArray(ownerDrafts) ? ownerDrafts.length : 0;
+
+      const [savedDocs, upDocs, downDocs] = await Promise.all([
+        Blog.findByIdsOrdered([...bookmarkIds].reverse()),
+        Blog.findByIdsOrdered(upvotedIds),
+        Blog.findByIdsOrdered(downvotedIds),
+      ]);
+
+      [savedPosts, upvotedPosts, downvotedPosts] = await Promise.all([
+        enrichStories(savedDocs, viewerId),
+        enrichStories(upDocs, viewerId),
+        enrichStories(downDocs, viewerId),
+      ]);
+    }
 
     const plainAuthor =
       typeof author.toObject === "function" ? author.toObject() : { ...author };
@@ -1404,11 +1377,7 @@ router.get("/users/:id", async (req, res, next) => {
       author: {
         _id: String(plainAuthor._id),
         fullName: plainAuthor.fullName,
-        penName: typeof plainAuthor.penName === "string" ? plainAuthor.penName : "",
-        displayAuthorName: resolveAuthorDisplayName(
-          plainAuthor,
-          plainAuthor.preferredAuthorIdentity === "pen" ? "pen" : "real"
-        ),
+        displayAuthorName: resolveAuthorDisplayName(plainAuthor),
         bio: typeof plainAuthor.bio === "string" ? plainAuthor.bio : "",
         profileImageURL: sanitizeMediaUrl(
           plainAuthor.profileImageURL,
@@ -1418,7 +1387,12 @@ router.get("/users/:id", async (req, res, next) => {
         isEditorialAccount: Boolean(plainAuthor.isEditorialAccount),
       },
       posts: enrichedPosts,
-      isOwner: Boolean(req.user && String(req.user._id) === String(author._id)),
+      comments: authorComments,
+      savedPosts,
+      upvotedPosts,
+      downvotedPosts,
+      draftCount,
+      isOwner,
     });
   } catch (err) {
     return next(err);
@@ -1591,6 +1565,7 @@ router.patch(
               Blog.deleteById(existing.targetId),
               Comment.deleteByBlogId(existing.targetId),
               Vote.deleteByBlogId(existing.targetId),
+              User.removeBookmarkEverywhere(existing.targetId),
             ]);
             if (post.coverImageURL) {
               cleanupUploadedUrl(post.coverImageURL);

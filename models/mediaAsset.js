@@ -1,6 +1,11 @@
 const mongoose = require("mongoose");
 const { model, Schema } = mongoose;
-const { memoryStore, isDbConnected, generateId } = require("../services/memoryStore");
+const {
+  memoryStore,
+  isDbConnected,
+  generateId,
+  persistMemoryStore,
+} = require("../services/memoryStore");
 
 const mediaAssetSchema = new Schema(
   {
@@ -61,6 +66,7 @@ const MediaAsset = {
       existing.size = Number(size) || data.length;
       existing.data = data;
       existing.updatedAt = new Date();
+      persistMemoryStore();
       return existing;
     }
 
@@ -75,6 +81,7 @@ const MediaAsset = {
       updatedAt: new Date(),
     };
     memoryStore.mediaAssets.push(doc);
+    persistMemoryStore();
     return doc;
   },
 
@@ -95,6 +102,7 @@ const MediaAsset = {
     const idx = memoryStore.mediaAssets.findIndex((a) => a.filename === filename);
     if (idx !== -1) {
       memoryStore.mediaAssets.splice(idx, 1);
+      persistMemoryStore();
     }
   },
 };

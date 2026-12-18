@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
 import {
   HeroIllustratedWorld,
+  HeroNotesArt,
   PHILOSOPHICAL_NOTES,
-  type ClockAngles,
 } from "./HeroIllustratedWorld";
 
 const EYE_ANGLE_RAD = (5.5 * Math.PI) / 180;
@@ -11,13 +10,6 @@ const COS_A = Math.cos(-EYE_ANGLE_RAD);
 const SIN_A = Math.sin(-EYE_ANGLE_RAD);
 const MAX_OFFSET_X = 9.8;
 const MAX_OFFSET_Y = 3.6;
-
-// Coherent resting antique clock time: 10:09:20
-const RESTING_CLOCK_ANGLES: ClockAngles = {
-  hour: 304.67,
-  minute: 56,
-  second: 120,
-};
 
 function buildAlmondPath(ry: number, openness: number): string {
   const closedY = 2.0;
@@ -44,108 +36,43 @@ export function CharacterHero() {
   const leftScleraRef = useRef<SVGPathElement | null>(null);
   const rightScleraRef = useRef<SVGPathElement | null>(null);
 
-  const [activeObject, setActiveObject] = useState<string | null>(null);
-  const [hoveredObject, setHoveredObject] = useState<string | null>(null);
-  const [focusedObject, setFocusedObject] = useState<string | null>(null);
+  const [letGoPinned, setLetGoPinned] = useState(false);
+  const [letGoHovered, setLetGoHovered] = useState(false);
+  const [letGoFocused, setLetGoFocused] = useState(false);
+
+  const [notesPinned, setNotesPinned] = useState(false);
+  const [notesHovered, setNotesHovered] = useState(false);
+  const [notesFocused, setNotesFocused] = useState(false);
   const [noteIndex, setNoteIndex] = useState(0);
-  const [clockAngles, setClockAngles] = useState<ClockAngles>(RESTING_CLOCK_ANGLES);
 
-  const clockActive =
-    activeObject === "clock" ||
-    hoveredObject === "clock" ||
-    focusedObject === "clock";
+  const letGoActive = letGoPinned || letGoHovered || letGoFocused;
+  const notesActive = notesPinned || notesHovered || notesFocused;
 
-  const navigate = useNavigate();
-
-  const handleActivateObject = useCallback(
-    (id: string) => {
-      if (id === "chair") {
-        navigate("/explore");
-        return;
-      }
-      if (id === "notes") {
-        if (activeObject === "notes") {
-          setNoteIndex((prev) => (prev + 1) % PHILOSOPHICAL_NOTES.length);
-        } else {
-          setActiveObject("notes");
-        }
-        return;
-      }
-      setActiveObject((prev) => (prev === id ? null : id));
-    },
-    [activeObject, navigate]
-  );
-
-  const handleHoverChange = useCallback((id: string | null) => {
-    setHoveredObject(id);
-    if (id === null) {
-      return;
-    }
-  }, []);
-
-  // Rotate handwritten note prompt cleanly on fresh hover when not pinned
-  const prevHoverRef = useRef<string | null>(null);
+  // Cycle prompt cleanly on fresh hover when not pinned
+  const prevNotesHoverRef = useRef(false);
   useEffect(() => {
-    if (hoveredObject === "notes" && prevHoverRef.current !== "notes" && activeObject !== "notes") {
+    if (notesHovered && !prevNotesHoverRef.current && !notesPinned) {
       setNoteIndex((prev) => (prev + 1) % PHILOSOPHICAL_NOTES.length);
     }
-    prevHoverRef.current = hoveredObject;
-  }, [hoveredObject, activeObject]);
+    prevNotesHoverRef.current = notesHovered;
+  }, [notesHovered, notesPinned]);
 
-  // Clear touch-activated state when tapping outside any illustrated object
+  // Clear pinned note states when clicking outside
   useEffect(() => {
-    if (!activeObject) return;
+    if (!letGoPinned && !notesPinned) return;
     function onDocumentPointerDown(event: PointerEvent) {
       const target = event.target as HTMLElement | null;
-      if (target && target.closest(".ep-world-obj")) {
+      if (target && target.closest(".ep-hero-letgo, .ep-hero-notes")) {
         return;
       }
-      setActiveObject(null);
+      setLetGoPinned(false);
+      setNotesPinned(false);
     }
     document.addEventListener("pointerdown", onDocumentPointerDown);
     return () => document.removeEventListener("pointerdown", onDocumentPointerDown);
-  }, [activeObject]);
+  }, [letGoPinned, notesPinned]);
 
-  // Clock interaction: ticks smoothly only while hovered/active, returns smoothly to resting time
-  useEffect(() => {
-    const prefersReduced =
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    if (!clockActive || prefersReduced) {
-      setClockAngles(RESTING_CLOCK_ANGLES);
-      return;
-    }
-
-    let rafId = 0;
-    let lastTime = performance.now();
-    let curAngles: ClockAngles = { ...RESTING_CLOCK_ANGLES };
-
-    function step(now: number) {
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
-      lastTime = now;
-
-      // Second hand glides smoothly at 36 deg/sec; minute and hour advance proportionally
-      const secondDelta = 36 * dt;
-      const minuteDelta = secondDelta / 60;
-      const hourDelta = minuteDelta / 12;
-
-      curAngles = {
-        second: curAngles.second + secondDelta,
-        minute: curAngles.minute + minuteDelta,
-        hour: curAngles.hour + hourDelta,
-      };
-      setClockAngles(curAngles);
-      rafId = window.requestAnimationFrame(step);
-    }
-
-    rafId = window.requestAnimationFrame(step);
-    return () => {
-      window.cancelAnimationFrame(rafId);
-    };
-  }, [clockActive]);
-
-  // Preserved central character eye tracking & blinking + subtle decorative backdrop parallax
+  // Central character eye tracking & natural blinking
   useEffect(() => {
     const hero = heroRef.current;
     const rig = rigRef.current;
@@ -382,7 +309,6 @@ export function CharacterHero() {
     window.addEventListener("blur", onBlur);
     stage?.addEventListener("pointerdown", onStagePointerDown);
 
-    // Let character eyes glance gently toward keyboard-focused world objects
     const worldObjects = stage?.querySelectorAll(".ep-world-obj") || [];
     let lastFocusedObj: Element | null = null;
     const objHandlers: Array<{ el: Element; onFocus: () => void }> = [];
@@ -465,105 +391,127 @@ export function CharacterHero() {
             className="ep-poster-stage"
             aria-label="Everyday Philosophy hero"
           >
-            {/* Preserved Central Black Illustrated Character — Untouched Anchor */}
-            <div className="ep-poster-artwork-wrap ep-poster-artwork-wrap--character">
-              <div ref={rigRef} className="ep-character-rig" data-character-rig>
-                <img
-                  className="ep-poster-artwork ep-poster-artwork--character"
-                  src="/images/editorial/ep-hero-character.png?v=2"
-                  alt="Minimalist black ink figure leaning upside-down across a delicate sweeping horizon line, raising one open hand and reaching downward with the other on warm butter-cream paper."
-                  width={1400}
-                  height={1360}
-                  fetchPriority="high"
-                  referrerPolicy="no-referrer"
-                />
-                <svg
-                  className="ep-character-eyes"
-                  viewBox="0 0 1400 1360"
-                  preserveAspectRatio="xMidYMid meet"
-                  aria-hidden="true"
-                  focusable="false"
-                >
-                  <defs>
-                    <clipPath id="ep-eye-clip-left">
-                      <path
-                        ref={leftClipRef}
-                        data-eye-clip="left"
-                        d="M -21,0 Q 0,-15 21,0 Q 0,15 -21,0 Z"
-                      />
-                    </clipPath>
-                    <clipPath id="ep-eye-clip-right">
-                      <path
-                        ref={rightClipRef}
-                        data-eye-clip="right"
-                        d="M -21,0 Q 0,-15.5 21,0 Q 0,15.5 -21,0 Z"
-                      />
-                    </clipPath>
-                  </defs>
+            <div className="ep-hero-minimal-copy">
+              <h1 className="ep-hero-minimal-title">
+                <span className="ep-hero-minimal-title__lead">A space for</span>
+                <span className="ep-hero-minimal-title__emph">
+                  <em>thoughts,</em> stories
+                </span>
+                <span className="ep-hero-minimal-title__end">
+                  and perspectives<span className="ep-hero-minimal-title__dot">.</span>
+                </span>
+              </h1>
 
-                  <g
-                    ref={leftAnchorRef}
-                    transform="translate(885.5 613.5) rotate(5.5)"
-                    data-eye-anchor="left"
-                  >
-                    <g clipPath="url(#ep-eye-clip-left)">
-                      <path
-                        ref={leftScleraRef}
-                        className="ep-eye-sclera"
-                        data-eye-sclera="left"
-                        d="M -21,0 Q 0,-15 21,0 Q 0,15 -21,0 Z"
-                      />
-                      <ellipse
-                        ref={leftPupilRef}
-                        className="ep-eye-pupil"
-                        data-eye-pupil="left"
-                        cx="0"
-                        cy="0"
-                        rx="9.5"
-                        ry="9.2"
-                      />
-                    </g>
-                  </g>
-
-                  <g
-                    ref={rightAnchorRef}
-                    transform="translate(955.5 619.0) rotate(5.5)"
-                    data-eye-anchor="right"
-                  >
-                    <g clipPath="url(#ep-eye-clip-right)">
-                      <path
-                        ref={rightScleraRef}
-                        className="ep-eye-sclera"
-                        data-eye-sclera="right"
-                        d="M -21,0 Q 0,-15.5 21,0 Q 0,15.5 -21,0 Z"
-                      />
-                      <ellipse
-                        ref={rightPupilRef}
-                        className="ep-eye-pupil"
-                        data-eye-pupil="right"
-                        cx="0"
-                        cy="0"
-                        rx="9.5"
-                        ry="9.2"
-                      />
-                    </g>
-                  </g>
-                </svg>
-              </div>
+              <HeroNotesArt
+                isActive={notesActive}
+                isPinned={notesPinned}
+                noteIndex={noteIndex}
+                onActivate={() => {
+                  if (notesPinned) {
+                    setNoteIndex((prev) => (prev + 1) % PHILOSOPHICAL_NOTES.length);
+                  } else {
+                    setNotesPinned(true);
+                  }
+                }}
+                onHoverChange={setNotesHovered}
+                onFocusChange={setNotesFocused}
+              />
             </div>
 
-            {/* Interactive Illustrated World Surrounding the Character + Torn-Paper Tagline */}
-            <HeroIllustratedWorld
-              activeObject={activeObject}
-              hoveredObject={hoveredObject}
-              focusedObject={focusedObject}
-              noteIndex={noteIndex}
-              clockAngles={clockAngles}
-              clockAnimating={clockActive}
-              onActivate={handleActivateObject}
-              onHoverChange={handleHoverChange}
-              onFocusChange={setFocusedObject}
-            />
+            <div className="ep-hero-character-stage">
+              <div className="ep-poster-artwork-wrap ep-poster-artwork-wrap--character">
+                <div ref={rigRef} className="ep-character-rig" data-character-rig>
+                  <img
+                    className="ep-poster-artwork ep-poster-artwork--character"
+                    src="/images/editorial/ep-hero-character.png?v=2"
+                    alt="Minimalist black ink figure leaning upside-down from the top edge, reaching downward toward a small note."
+                    width={1400}
+                    height={1360}
+                    fetchPriority="high"
+                    referrerPolicy="no-referrer"
+                  />
+                  <svg
+                    className="ep-character-eyes"
+                    viewBox="0 0 1400 1360"
+                    preserveAspectRatio="xMidYMid meet"
+                    aria-hidden="true"
+                    focusable="false"
+                  >
+                    <defs>
+                      <clipPath id="ep-eye-clip-left">
+                        <path
+                          ref={leftClipRef}
+                          data-eye-clip="left"
+                          d="M -21,0 Q 0,-15 21,0 Q 0,15 -21,0 Z"
+                        />
+                      </clipPath>
+                      <clipPath id="ep-eye-clip-right">
+                        <path
+                          ref={rightClipRef}
+                          data-eye-clip="right"
+                          d="M -21,0 Q 0,-15.5 21,0 Q 0,15.5 -21,0 Z"
+                        />
+                      </clipPath>
+                    </defs>
+
+                    <g
+                      ref={leftAnchorRef}
+                      transform="translate(885.5 613.5) rotate(5.5)"
+                      data-eye-anchor="left"
+                    >
+                      <g clipPath="url(#ep-eye-clip-left)">
+                        <path
+                          ref={leftScleraRef}
+                          className="ep-eye-sclera"
+                          data-eye-sclera="left"
+                          d="M -21,0 Q 0,-15 21,0 Q 0,15 -21,0 Z"
+                        />
+                        <ellipse
+                          ref={leftPupilRef}
+                          className="ep-eye-pupil"
+                          data-eye-pupil="left"
+                          cx="0"
+                          cy="0"
+                          rx="9.5"
+                          ry="9.2"
+                        />
+                      </g>
+                    </g>
+
+                    <g
+                      ref={rightAnchorRef}
+                      transform="translate(955.5 619.0) rotate(5.5)"
+                      data-eye-anchor="right"
+                    >
+                      <g clipPath="url(#ep-eye-clip-right)">
+                        <path
+                          ref={rightScleraRef}
+                          className="ep-eye-sclera"
+                          data-eye-sclera="right"
+                          d="M -21,0 Q 0,-15.5 21,0 Q 0,15.5 -21,0 Z"
+                        />
+                        <ellipse
+                          ref={rightPupilRef}
+                          className="ep-eye-pupil"
+                          data-eye-pupil="right"
+                          cx="0"
+                          cy="0"
+                          rx="9.5"
+                          ry="9.2"
+                        />
+                      </g>
+                    </g>
+                  </svg>
+
+                  <HeroIllustratedWorld
+                    isActive={letGoActive}
+                    onActivate={() => setLetGoPinned((prev) => !prev)}
+                    onHoverChange={setLetGoHovered}
+                    onFocusChange={setLetGoFocused}
+                  />
+                </div>
+              </div>
+            </div>
           </section>
         </div>
       </div>

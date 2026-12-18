@@ -1,6 +1,11 @@
 const mongoose = require("mongoose");
 const { model, Schema } = mongoose;
-const { memoryStore, isDbConnected, generateId } = require("../services/memoryStore");
+const {
+  memoryStore,
+  isDbConnected,
+  generateId,
+  persistMemoryStore,
+} = require("../services/memoryStore");
 const {
   storyMatchesTopicSlug,
   slugToLooseMatchRegex,
@@ -172,6 +177,7 @@ const Blog = {
       updatedAt: data.updatedAt ? new Date(data.updatedAt) : createdAt,
     };
     memoryStore.blogs.push(doc);
+    persistMemoryStore();
     return doc;
   },
 
@@ -207,6 +213,7 @@ const Blog = {
     const found = memoryStore.blogs.find((b) => String(b._id) === String(id));
     if (!found) return null;
     Object.assign(found, safeUpdates, { updatedAt: new Date() });
+    persistMemoryStore();
     return {
       ...found,
       status: normalizeStatus(found.status),
@@ -222,6 +229,7 @@ const Blog = {
     const idx = memoryStore.blogs.findIndex((b) => String(b._id) === String(id));
     if (idx === -1) return null;
     const [removed] = memoryStore.blogs.splice(idx, 1);
+    persistMemoryStore();
     return removed;
   },
 
@@ -417,6 +425,7 @@ const Blog = {
 
     found.likes = unique;
     found.updatedAt = new Date();
+    persistMemoryStore();
 
     return {
       liked: shouldLike,

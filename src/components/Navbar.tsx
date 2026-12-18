@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { FileText, LogOut, Pencil, Shield } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { BrandLogo } from "./BrandLogo";
 import {
-  ChevronDownIcon,
   ExploreIcon,
   HomeIcon,
   ProfileIcon,
@@ -16,6 +16,7 @@ export function Navbar() {
   const location = useLocation();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [avatarLoadError, setAvatarLoadError] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
 
   const activePath = location.pathname;
@@ -37,7 +38,15 @@ export function Navbar() {
     activePath === "/user/signup" ||
     activePath === "/admin/moderation";
 
-  const profileHref = user ? `/user/profile/${user._id}` : "/user/dashboard";
+  const hasCustomAvatar = Boolean(
+    user?.profileImageURL &&
+      user.profileImageURL !== "/images/default.png" &&
+      !avatarLoadError
+  );
+
+  useEffect(() => {
+    setAvatarLoadError(false);
+  }, [user?.profileImageURL]);
 
   useEffect(() => {
     setMenuOpen(false);
@@ -140,32 +149,48 @@ export function Navbar() {
           </Link>
 
           <div className="ep-nav-profile-slot" ref={accountMenuRef}>
-            <Link
-              className={`ep-nav-link ep-nav-link--profile ${
-                isProfileActive ? "is-active" : ""
-              }`}
-              to={profileHref}
-              aria-label={user ? `Profile — ${user.fullName}` : "Profile"}
-              title={user ? `${user.fullName} — Profile` : "Profile"}
-              aria-current={isProfileActive ? "page" : undefined}
-            >
-              <ProfileIcon active={isProfileActive} className="ep-nav-icon" />
-              <span className="ep-nav-label">Profile</span>
-            </Link>
-
-            {user && (
+            {user ? (
               <button
                 type="button"
-                className={`ep-nav-account-toggle ${menuOpen ? "is-open" : ""}`}
+                className={`ep-nav-link ep-nav-link--profile ${
+                  isProfileActive ? "is-active" : ""
+                } ${menuOpen ? "is-open" : ""}`}
                 aria-haspopup="menu"
                 aria-expanded={menuOpen}
                 aria-controls="ep-account-menu-dropdown"
-                aria-label="Account options"
-                title="Account options"
+                aria-label={`${user.fullName} — Profile & account options`}
+                title={`${user.fullName} — Profile`}
                 onClick={() => setMenuOpen((prev) => !prev)}
               >
-                <ChevronDownIcon className="ep-nav-account-toggle__chevron" />
+                {hasCustomAvatar ? (
+                  <img
+                    src={user.profileImageURL}
+                    alt=""
+                    className="ep-nav-avatar"
+                    width={28}
+                    height={28}
+                    referrerPolicy="no-referrer"
+                    onError={() => setAvatarLoadError(true)}
+                  />
+                ) : (
+                  <ProfileIcon
+                    active={isProfileActive || menuOpen}
+                    className="ep-nav-icon"
+                  />
+                )}
               </button>
+            ) : (
+              <Link
+                className={`ep-nav-link ep-nav-link--profile ${
+                  isProfileActive ? "is-active" : ""
+                }`}
+                to="/user/dashboard"
+                aria-label="Profile"
+                title="Profile"
+                aria-current={isProfileActive ? "page" : undefined}
+              >
+                <ProfileIcon active={isProfileActive} className="ep-nav-icon" />
+              </Link>
             )}
 
             {user && menuOpen && (
@@ -176,52 +201,106 @@ export function Navbar() {
                 aria-label="Account management"
               >
                 <div className="ep-account-dropdown__header">
-                  <span className="ep-account-dropdown__name">
-                    {user.fullName}
-                  </span>
-                  {user.email && (
-                    <span className="ep-account-dropdown__email">
-                      {user.email}
+                  {hasCustomAvatar ? (
+                    <img
+                      src={user.profileImageURL}
+                      alt=""
+                      className="ep-account-dropdown__avatar"
+                      width={32}
+                      height={32}
+                      referrerPolicy="no-referrer"
+                      onError={() => setAvatarLoadError(true)}
+                    />
+                  ) : (
+                    <span
+                      className="ep-account-dropdown__avatar-fallback"
+                      aria-hidden="true"
+                    >
+                      <ProfileIcon active className="ep-account-dropdown__avatar-icon" />
                     </span>
                   )}
+                  <div className="ep-account-dropdown__identity">
+                    <span className="ep-account-dropdown__name">
+                      {user.fullName}
+                    </span>
+                    {user.email && (
+                      <span className="ep-account-dropdown__email">
+                        {user.email}
+                      </span>
+                    )}
+                  </div>
                 </div>
+
                 <Link
                   className="ep-account-dropdown__item"
                   to={`/user/profile/${user._id}`}
                   role="menuitem"
+                  onClick={() => setMenuOpen(false)}
                 >
-                  Public Profile
+                  <ProfileIcon
+                    active={activePath.startsWith("/user/profile") && activePath !== "/user/profile/edit"}
+                    className="ep-account-dropdown__icon"
+                  />
+                  <span>Profile</span>
                 </Link>
                 <Link
                   className="ep-account-dropdown__item"
                   to="/user/dashboard"
                   role="menuitem"
+                  onClick={() => setMenuOpen(false)}
                 >
-                  My Writings &amp; Drafts
+                  <FileText
+                    size={16}
+                    strokeWidth={1.85}
+                    className="ep-account-dropdown__icon"
+                    aria-hidden="true"
+                  />
+                  <span>My Writings &amp; Drafts</span>
                 </Link>
                 <Link
                   className="ep-account-dropdown__item"
                   to="/user/profile/edit"
                   role="menuitem"
+                  onClick={() => setMenuOpen(false)}
                 >
-                  Edit Profile
+                  <Pencil
+                    size={16}
+                    strokeWidth={1.85}
+                    className="ep-account-dropdown__icon"
+                    aria-hidden="true"
+                  />
+                  <span>Edit Profile</span>
                 </Link>
                 {user.role === "ADMIN" && (
                   <Link
                     className="ep-account-dropdown__item"
                     to="/admin/moderation"
                     role="menuitem"
+                    onClick={() => setMenuOpen(false)}
                   >
-                    Moderation
+                    <Shield
+                      size={16}
+                      strokeWidth={1.85}
+                      className="ep-account-dropdown__icon"
+                      aria-hidden="true"
+                    />
+                    <span>Moderation</span>
                   </Link>
                 )}
+                <div className="ep-account-dropdown__divider" role="separator" />
                 <button
                   type="button"
                   className="ep-account-dropdown__item ep-account-dropdown__item--danger"
                   role="menuitem"
                   onClick={handleLogout}
                 >
-                  Sign out
+                  <LogOut
+                    size={16}
+                    strokeWidth={1.85}
+                    className="ep-account-dropdown__icon"
+                    aria-hidden="true"
+                  />
+                  <span>Sign out</span>
                 </button>
               </div>
             )}

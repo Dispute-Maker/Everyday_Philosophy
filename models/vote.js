@@ -1,6 +1,11 @@
 const mongoose = require("mongoose");
 const { model, Schema } = mongoose;
-const { memoryStore, isDbConnected, generateId } = require("../services/memoryStore");
+const {
+  memoryStore,
+  isDbConnected,
+  generateId,
+  persistMemoryStore,
+} = require("../services/memoryStore");
 
 const voteSchema = new Schema(
   {
@@ -113,6 +118,7 @@ const Vote = {
       });
     }
 
+    persistMemoryStore();
     return computeSummaryFromList(
       memoryStore.votes,
       targetBlogId,
@@ -178,6 +184,35 @@ const Vote = {
     return result;
   },
 
+  async findBlogIdsByUser(userId, value) {
+    if (!userId || (value !== 1 && value !== -1)) return [];
+    const targetUserId = String(userId);
+
+    if (isDbConnected()) {
+      if (!mongoose.isValidObjectId(targetUserId)) return [];
+      const docs = await MongooseVote.find(
+        { userId: targetUserId, value },
+        "blogId updatedAt"
+      )
+        .sort({ updatedAt: -1 })
+        .limit(50)
+        .lean();
+      return docs.map((d) => String(d.blogId));
+    }
+
+    return memoryStore.votes
+      .filter(
+        (v) => String(v.userId) === targetUserId && Number(v.value) === value
+      )
+      .sort(
+        (a, b) =>
+          new Date(b.updatedAt || b.createdAt || 0) -
+          new Date(a.updatedAt || a.createdAt || 0)
+      )
+      .slice(0, 50)
+      .map((v) => String(v.blogId));
+  },
+
   async deleteByBlogId(blogId) {
     if (!blogId) return;
     const target = String(blogId);
@@ -186,10 +221,15 @@ const Vote = {
       await MongooseVote.deleteMany({ blogId: target });
       return;
     }
+    let removed = false;
     for (let i = memoryStore.votes.length - 1; i >= 0; i -= 1) {
       if (String(memoryStore.votes[i].blogId) === target) {
         memoryStore.votes.splice(i, 1);
+        removed = true;
       }
+    }
+    if (removed) {
+      persistMemoryStore();
     }
   },
 
@@ -247,6 +287,9 @@ const Vote = {
           migrated += 1;
         }
       }
+    }
+    if (migrated > 0) {
+      persistMemoryStore();
     }
     return { migrated };
   },

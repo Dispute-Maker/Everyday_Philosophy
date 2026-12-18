@@ -1,6 +1,11 @@
 const mongoose = require("mongoose");
 const { model, Schema } = mongoose;
-const { memoryStore, isDbConnected, generateId } = require("../services/memoryStore");
+const {
+  memoryStore,
+  isDbConnected,
+  generateId,
+  persistMemoryStore,
+} = require("../services/memoryStore");
 
 const themeSchema = new Schema(
   {
@@ -66,16 +71,23 @@ const Theme = {
       return results;
     }
 
-    memoryStore.themes = canonicalThemes.map((item, idx) => ({
-      _id: generateId(),
-      slug: item.slug,
-      name: item.label,
-      description: item.description || "",
-      tone: item.tone || "terracotta",
-      order: idx + 1,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    }));
+    const existingBySlug = new Map(
+      memoryStore.themes.map((item) => [item.slug, item])
+    );
+    memoryStore.themes = canonicalThemes.map((item, idx) => {
+      const existing = existingBySlug.get(item.slug);
+      return {
+        _id: existing ? existing._id : generateId(),
+        slug: item.slug,
+        name: item.label,
+        description: item.description || "",
+        tone: item.tone || "terracotta",
+        order: idx + 1,
+        createdAt: existing && existing.createdAt ? existing.createdAt : new Date(),
+        updatedAt: new Date(),
+      };
+    });
+    persistMemoryStore();
     return memoryStore.themes;
   },
 

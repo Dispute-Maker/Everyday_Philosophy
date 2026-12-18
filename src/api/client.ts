@@ -3,6 +3,7 @@ import type {
   CommentItem,
   PostSummary,
   PostsListResponse,
+  ProfileCommentItem,
   ReportItem,
   ThemeItem,
 } from "../types";
@@ -235,7 +236,6 @@ export const api = {
       author: {
         _id: string;
         fullName: string;
-        penName: string;
         displayAuthorName: string;
         bio: string;
         profileImageURL: string;
@@ -243,6 +243,11 @@ export const api = {
         isEditorialAccount: boolean;
       };
       posts: PostSummary[];
+      comments: ProfileCommentItem[];
+      savedPosts: PostSummary[];
+      upvotedPosts: PostSummary[];
+      downvotedPosts: PostSummary[];
+      draftCount: number;
       isOwner: boolean;
     }>(`/api/users/${encodeURIComponent(id)}`);
   },

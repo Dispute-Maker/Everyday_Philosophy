@@ -1,6 +1,11 @@
 const mongoose = require("mongoose");
 const { model, Schema } = mongoose;
-const { memoryStore, isDbConnected, generateId } = require("../services/memoryStore");
+const {
+  memoryStore,
+  isDbConnected,
+  generateId,
+  persistMemoryStore,
+} = require("../services/memoryStore");
 
 const REPORT_REASONS = [
   "harassment",
@@ -119,6 +124,7 @@ const Report = {
       updatedAt: new Date(),
     };
     memoryStore.reports.push(doc);
+    persistMemoryStore();
     return doc;
   },
 
@@ -212,6 +218,7 @@ const Report = {
     found.reviewedAt = new Date();
     found.resolutionNote = cleanNote;
     found.updatedAt = new Date();
+    persistMemoryStore();
     return hydrateMemoryReport(found);
   },
 };

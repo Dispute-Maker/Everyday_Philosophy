@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "main": "app.js",
   "scripts": {
-    "dev": "nodemon --ignore public/uploads --ignore dist --ignore src app.js",
+    "dev": "nodemon --ignore public/uploads --ignore dist --ignore src --ignore .data app.js",
     "start": "node app.js",
     "seed": "node scripts/seed.js",
     "build": "tsc --noEmit && vite build && node --check app.js",

@@ -7,16 +7,33 @@ import {
   type DragEvent,
 } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import {
+  Check,
+  ChevronsUpDown,
+  Eye,
+  Heading2,
+  ImagePlus,
+  Minus,
+  PenLine,
+  Quote,
+  Trash2,
+  Upload,
+  UserCheck,
+  X,
+} from "lucide-react";
 import { api, ApiError } from "../api/client";
 import { ConfirmDialog } from "../components/Modals";
 import { useAuth } from "../context/AuthContext";
 import {
+  applyEditorFormatting,
   CANONICAL_THEMES,
   formatLongDate,
+  getActiveFormatsAtSelection,
   getTopicToneKey,
   getWordAndParagraphMetrics,
   parseProseBlocks,
   resolveCanonicalThemeSlug,
+  type EditorActiveFormats,
 } from "../utils/editorial";
 
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
@@ -40,15 +57,17 @@ export function WritePage() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const bodyTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const themeMenuRef = useRef<HTMLDivElement | null>(null);
 
   const [mode, setMode] = useState<"write" | "preview">("write");
+  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
+  const [draftCount, setDraftCount] = useState<number | null>(null);
+
   const [loadingPost, setLoadingPost] = useState(isEdit);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [topicSlug, setTopicSlug] = useState("");
-  const [authorIdentity, setAuthorIdentity] = useState<"real" | "pen">(
-    user?.preferredAuthorIdentity === "pen" && user?.penName ? "pen" : "real"
-  );
   const [currentStatus, setCurrentStatus] = useState<"draft" | "published">(
     "published"
   );
@@ -59,6 +78,7 @@ export function WritePage() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewObjectUrl, setPreviewObjectUrl] = useState<string | null>(null);
   const [coverError, setCoverError] = useState<string | null>(null);
+  const [isDraggingOver, setIsDraggingOver] = useState(false);
 
   const [formError, setFormError] = useState<string | null>(null);
   const [titleError, setTitleError] = useState<string | null>(null);
@@ -68,18 +88,49 @@ export function WritePage() {
     "draft" | "published" | "delete" | null
   >(null);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
-
-  const hasPenName = Boolean(user?.penName && user.penName.trim());
+  const [activeFormats, setActiveFormats] = useState<EditorActiveFormats>({
+    heading: false,
+    quote: false,
+    divider: false,
+  });
 
   useEffect(() => {
-    if (!isEdit && user) {
-      setAuthorIdentity(
-        user.preferredAuthorIdentity === "pen" && user.penName?.trim()
-          ? "pen"
-          : "real"
-      );
+    let active = true;
+    api
+      .getMyWritings()
+      .then((res) => {
+        if (active) {
+          setDraftCount(res.drafts.length);
+        }
+      })
+      .catch(() => {
+        // Non-blocking count
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!themeMenuOpen) return;
+    function handleOutside(e: MouseEvent) {
+      if (
+        themeMenuRef.current &&
+        !themeMenuRef.current.contains(e.target as Node)
+      ) {
+        setThemeMenuOpen(false);
+      }
     }
-  }, [isEdit, user]);
+    function handleKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setThemeMenuOpen(false);
+    }
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [themeMenuOpen]);
 
   useEffect(() => {
     if (!id) {
@@ -98,11 +149,11 @@ export function WritePage() {
         }
         setTitle(res.post.title || "");
         setBody(res.post.body || "");
-        const resolvedSlug = res.post.topicSlug || res.post.topic
-          ? resolveCanonicalThemeSlug(res.post.topicSlug || res.post.topic)
-          : "";
+        const resolvedSlug =
+          res.post.topicSlug || res.post.topic
+            ? resolveCanonicalThemeSlug(res.post.topicSlug || res.post.topic)
+            : "";
         setTopicSlug(resolvedSlug);
-        setAuthorIdentity(res.post.authorIdentity === "pen" ? "pen" : "real");
         setCurrentStatus(res.post.isDraft ? "draft" : "published");
         setExistingCoverUrl(res.post.coverImageURL || "");
         setCoverImageAlt(res.post.coverImageAlt || "");
@@ -161,6 +212,7 @@ export function WritePage() {
 
   function handleDrop(e: DragEvent<HTMLDivElement>) {
     e.preventDefault();
+    setIsDraggingOver(false);
     const file = e.dataTransfer.files?.[0] || null;
     handleFileSelection(file);
   }
@@ -178,6 +230,48 @@ export function WritePage() {
     setExistingCoverUrl("");
     setCoverImageAlt("");
     setCoverError(null);
+  }
+
+  function syncActiveFormats(
+    targetBody = body,
+    startOverride?: number,
+    endOverride?: number
+  ) {
+    const el = bodyTextareaRef.current;
+    const start =
+      typeof startOverride === "number"
+        ? startOverride
+        : el?.selectionStart ?? targetBody.length;
+    const end =
+      typeof endOverride === "number"
+        ? endOverride
+        : el?.selectionEnd ?? start;
+    setActiveFormats(getActiveFormatsAtSelection(targetBody, start, end));
+  }
+
+  function insertFormatting(type: "heading" | "quote" | "divider") {
+    const el = bodyTextareaRef.current;
+    if (!el) return;
+
+    const start = el.selectionStart ?? body.length;
+    const end = el.selectionEnd ?? body.length;
+    const { nextBody, selectionStart, selectionEnd } = applyEditorFormatting(
+      body,
+      start,
+      end,
+      type
+    );
+
+    setBody(nextBody);
+    setActiveFormats(
+      getActiveFormatsAtSelection(nextBody, selectionStart, selectionEnd)
+    );
+    if (bodyError) setBodyError(null);
+
+    window.requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(selectionStart, selectionEnd);
+    });
   }
 
   async function handleSubmit(intent: "draft" | "published") {
@@ -215,15 +309,7 @@ export function WritePage() {
     }
 
     if (intent === "published" && !topicSlug) {
-      setTopicError("Please choose one of the six themes before publishing.");
-      setMode("write");
-      return;
-    }
-
-    if (authorIdentity === "pen" && !hasPenName) {
-      setFormError(
-        "Add a pen name in your profile settings before publishing under a pen name."
-      );
+      setTopicError("Please select a theme before publishing.");
       setMode("write");
       return;
     }
@@ -234,7 +320,7 @@ export function WritePage() {
       formData.set("title", trimmedTitle);
       formData.set("body", body);
       formData.set("topic", topicSlug);
-      formData.set("authorIdentity", authorIdentity);
+      formData.set("authorIdentity", "real");
       formData.set("coverImageAlt", coverImageAlt.trim());
       formData.set("status", intent);
       formData.set("intent", intent);
@@ -289,28 +375,25 @@ export function WritePage() {
   const metrics = getWordAndParagraphMetrics(body);
   const activeCoverPreview = previewObjectUrl || existingCoverUrl;
   const isCurrentlyPublished = isEdit && currentStatus !== "draft";
-  const pageHeading = isEdit
+  const pageTitle = isEdit
     ? isCurrentlyPublished
-      ? "Edit Writing"
-      : "Continue Draft"
-    : "Write";
-  const publishLabel = isCurrentlyPublished ? "Save Changes" : "Publish";
+      ? "Edit post"
+      : "Continue draft"
+    : "Create post";
+  const publishLabel = isCurrentlyPublished ? "Save changes" : "Post";
   const draftLabel = isCurrentlyPublished ? "Move to Draft" : "Save Draft";
   const backHref = isEdit ? "/user/dashboard" : "/explore";
-  const backLabel = isEdit ? "Back to My Writings" : "Back to Explore";
   const selectedTheme =
     CANONICAL_THEMES.find((item) => item.slug === topicSlug) || null;
   const displayAuthorName =
-    authorIdentity === "pen" && hasPenName
-      ? user?.penName || "Everyday Philosophy Writer"
-      : user?.fullName || "Everyday Philosophy Writer";
+    user?.fullName || "Everyday Philosophy Writer";
   const authorAvatar = user?.profileImageURL || "/images/default.png";
   const previewBlocks = parseProseBlocks(body);
 
   if (loadingPost) {
     return (
-      <main className="studio-main">
-        <div className="page-container ep-loading-state">
+      <main className="ep-compose-main" id="main-content">
+        <div className="ep-compose-shell ep-loading-state">
           Opening your notebook…
         </div>
       </main>
@@ -318,567 +401,518 @@ export function WritePage() {
   }
 
   return (
-    <main className="studio-main" id="main-content">
-      <header className="studio-header">
-        <div className="page-container page-container--prose">
-          <Link className="article-back-link" to={backHref}>
-            <span className="article-back-link__arrow" aria-hidden="true">
-              &larr;
-            </span>
-            {backLabel}
+    <main className="ep-compose-main" id="main-content">
+      <div className="ep-compose-shell">
+        <div className="ep-compose-top">
+          <h1 className="ep-compose-title">{pageTitle}</h1>
+          <Link className="ep-compose-drafts-link" to="/user/dashboard?tab=drafts">
+            <span>Drafts</span>
+            {typeof draftCount === "number" && draftCount > 0 && (
+              <span className="ep-compose-drafts-count">{draftCount}</span>
+            )}
           </Link>
+        </div>
 
-          <div className="studio-header__row">
-            <div className="studio-header__intro">
-              <h1 className="studio-header__title">{pageHeading}</h1>
-              <p className="studio-header__subtitle">
-                A quiet, distraction-free page for reflections, observations,
-                and questions worth sitting with.
-              </p>
-            </div>
+        <div className="ep-compose-meta-row">
+          <div className="ep-compose-select-wrap" ref={themeMenuRef}>
+            <button
+              type="button"
+              className={`ep-compose-theme-pill ${
+                selectedTheme ? "has-selection" : ""
+              } ${topicError ? "has-error" : ""}`}
+              aria-haspopup="listbox"
+              aria-expanded={themeMenuOpen}
+              data-topic-tone={
+                selectedTheme ? getTopicToneKey(selectedTheme.slug) : undefined
+              }
+              onClick={() => setThemeMenuOpen((prev) => !prev)}
+            >
+              {selectedTheme && (
+                <span className="ep-compose-theme-dot" aria-hidden="true" />
+              )}
+              <span>
+                {selectedTheme ? selectedTheme.label : "Select Theme"}
+              </span>
+              <ChevronsUpDown size={15} aria-hidden="true" />
+            </button>
 
-            <div className="studio-header__controls">
+            {themeMenuOpen && (
               <div
-                className="studio-mode-tabs"
-                role="tablist"
-                aria-label="Editor view mode"
+                className="ep-compose-theme-menu"
+                role="listbox"
+                aria-label="Choose a theme"
               >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === "write"}
-                  className={`studio-mode-tab ${
-                    mode === "write" ? "is-active" : ""
-                  }`}
-                  onClick={() => setMode("write")}
-                >
-                  Write
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === "preview"}
-                  className={`studio-mode-tab ${
-                    mode === "preview" ? "is-active" : ""
-                  }`}
-                  onClick={() => setMode("preview")}
-                >
-                  Preview
-                </button>
+                {CANONICAL_THEMES.map((themeItem) => {
+                  const selected = topicSlug === themeItem.slug;
+                  return (
+                    <button
+                      key={themeItem.slug}
+                      type="button"
+                      role="option"
+                      aria-selected={selected}
+                      data-topic-tone={getTopicToneKey(themeItem.slug)}
+                      className={`ep-compose-theme-option ${
+                        selected ? "is-selected" : ""
+                      }`}
+                      onClick={() => {
+                        setTopicSlug(themeItem.slug);
+                        if (topicError) setTopicError(null);
+                        setThemeMenuOpen(false);
+                      }}
+                    >
+                      <span className="ep-compose-theme-option__row">
+                        <span
+                          className="ep-compose-theme-dot"
+                          aria-hidden="true"
+                        />
+                        <span className="ep-compose-theme-option__label">
+                          {themeItem.label}
+                        </span>
+                        {selected && (
+                          <Check
+                            size={15}
+                            className="ep-compose-theme-option__check"
+                            aria-hidden="true"
+                          />
+                        )}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
+            )}
+          </div>
 
-              <button
-                type="button"
-                className="btn-editorial btn-editorial-secondary"
-                disabled={Boolean(submittingIntent)}
-                onClick={() => void handleSubmit("draft")}
-              >
-                {submittingIntent === "draft" ? "Saving…" : draftLabel}
-              </button>
-
-              <button
-                type="button"
-                className="btn-editorial btn-editorial-primary"
-                disabled={Boolean(submittingIntent)}
-                onClick={() => void handleSubmit("published")}
-              >
-                {submittingIntent === "published"
-                  ? isCurrentlyPublished
-                    ? "Saving…"
-                    : "Publishing…"
-                  : publishLabel}
-              </button>
-            </div>
+          <div className="ep-compose-identity-bar">
+            <span className="ep-compose-identity-pill is-active">
+              <UserCheck size={14} aria-hidden="true" />
+              <span>{displayAuthorName}</span>
+            </span>
           </div>
         </div>
-      </header>
 
-      <div className="studio-workspace">
-        <div className="page-container page-container--prose">
-          {formError && (
-            <div
-              className="editorial-alert editorial-alert--danger studio-status-alert"
-              role="alert"
-            >
-              {formError}
-            </div>
-          )}
+        {topicError && (
+          <p className="ep-compose-inline-error" role="alert">
+            {topicError}
+          </p>
+        )}
 
-          {mode === "write" ? (
-            <section className="studio-panel" aria-label="Writing editor">
-              <div className="studio-field">
-                <div className="studio-field__header">
-                  <label htmlFor="title" className="editorial-label">
-                    Title
-                  </label>
-                  <span className="studio-field__counter">
-                    {title.length} / 200 characters
+        {formError && (
+          <div
+            className="editorial-alert editorial-alert--danger ep-alert-mb"
+            role="alert"
+          >
+            {formError}
+          </div>
+        )}
+
+        {mode === "write" ? (
+          <div className="ep-compose-stack">
+            <div className="ep-compose-field-block">
+              <div
+                className={`ep-compose-title-box ${
+                  titleError ? "has-error" : ""
+                }`}
+              >
+                <label htmlFor="title" className="ep-compose-title-label">
+                  Title <span className="ep-compose-required">*</span>
+                </label>
+                <div className="ep-compose-title-input-row">
+                  <input
+                    type="text"
+                    id="title"
+                    className="ep-compose-title-input"
+                    value={title}
+                    maxLength={200}
+                    onChange={(e) => {
+                      setTitle(e.target.value);
+                      if (titleError) setTitleError(null);
+                    }}
+                    placeholder="Begin with a title or quiet question"
+                    autoComplete="off"
+                  />
+                  <span className="ep-compose-char-count">
+                    {title.length}/200
                   </span>
                 </div>
-                <input
-                  type="text"
-                  id="title"
-                  className="studio-title-input"
-                  value={title}
-                  maxLength={200}
-                  onChange={(e) => {
-                    setTitle(e.target.value);
-                    if (titleError) setTitleError(null);
-                  }}
-                  placeholder="Begin with a title or question"
-                  autoComplete="off"
-                />
-                <p className="editorial-help">
-                  A clear headline or simple question that opens your
-                  reflection.
+              </div>
+              {titleError && (
+                <p className="ep-compose-inline-error" role="alert">
+                  {titleError}
                 </p>
-                {titleError && (
-                  <p className="studio-field__error" role="alert">
-                    {titleError}
+              )}
+            </div>
+
+            <div className="ep-compose-field-block">
+              <input
+                ref={fileInputRef}
+                type="file"
+                id="coverImage"
+                className="studio-file-input"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                onChange={handleFileChange}
+              />
+
+              {!activeCoverPreview ? (
+                <div
+                  className={`ep-compose-media-drop ${
+                    isDraggingOver ? "is-dragover" : ""
+                  }`}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setIsDraggingOver(true);
+                  }}
+                  onDragLeave={() => setIsDraggingOver(false)}
+                  onDrop={handleDrop}
+                >
+                  <p className="ep-compose-media-drop__label">
+                    Media (optional)
                   </p>
-                )}
+                  <div className="ep-compose-media-drop__actions">
+                    <button
+                      type="button"
+                      className="ep-compose-media-pill"
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      <Upload size={15} aria-hidden="true" />
+                      <span>Add cover image</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="ep-compose-media-preview">
+                  <div className="ep-compose-media-preview__stage">
+                    <img
+                      className="ep-compose-media-preview__img"
+                      src={activeCoverPreview}
+                      alt={coverImageAlt || "Selected cover image"}
+                    />
+                    <div className="ep-compose-media-preview__overlay">
+                      <button
+                        type="button"
+                        className="ep-compose-overlay-btn"
+                        onClick={() => fileInputRef.current?.click()}
+                      >
+                        <ImagePlus size={14} aria-hidden="true" />
+                        <span>Replace</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="ep-compose-overlay-btn"
+                        onClick={handleRemoveCover}
+                        aria-label="Remove cover image"
+                      >
+                        <X size={14} aria-hidden="true" />
+                        <span>Remove</span>
+                      </button>
+                    </div>
+                  </div>
+                  <div className="ep-compose-media-preview__caption">
+                    <span className="ep-compose-media-preview__file">
+                      {selectedFile
+                        ? `${selectedFile.name} · ${formatBytes(selectedFile.size)}`
+                        : "Attached cover image"}
+                    </span>
+                    <input
+                      id="coverImageAlt"
+                      type="text"
+                      className="ep-compose-caption-input"
+                      maxLength={220}
+                      value={coverImageAlt}
+                      onChange={(e) => setCoverImageAlt(e.target.value)}
+                      placeholder="Optional caption or image description…"
+                      aria-label="Image description or caption"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {coverError && (
+                <p className="ep-compose-inline-error" role="alert">
+                  {coverError}
+                </p>
+              )}
+            </div>
+
+            <div className="ep-compose-field-block">
+              <div
+                className={`ep-compose-body-card ${
+                  bodyError ? "has-error" : ""
+                }`}
+              >
+                <div className="ep-compose-toolbar">
+                  <div
+                    className="ep-compose-toolbar__group"
+                    role="toolbar"
+                    aria-label="Writing formatting"
+                  >
+                    <button
+                      type="button"
+                      className={`ep-compose-tool-btn ${
+                        activeFormats.heading ? "is-active" : ""
+                      }`}
+                      aria-pressed={activeFormats.heading}
+                      title="Toggle heading (##)"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => insertFormatting("heading")}
+                    >
+                      <Heading2 size={16} aria-hidden="true" />
+                      <span>Heading</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`ep-compose-tool-btn ${
+                        activeFormats.quote ? "is-active" : ""
+                      }`}
+                      aria-pressed={activeFormats.quote}
+                      title="Toggle quote (>)"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => insertFormatting("quote")}
+                    >
+                      <Quote size={15} aria-hidden="true" />
+                      <span>Quote</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`ep-compose-tool-btn ${
+                        activeFormats.divider ? "is-active" : ""
+                      }`}
+                      aria-pressed={activeFormats.divider}
+                      title="Insert or remove section break (---)"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => insertFormatting("divider")}
+                    >
+                      <Minus size={16} aria-hidden="true" />
+                      <span>Break</span>
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="ep-compose-mode-switch"
+                    onClick={() => setMode("preview")}
+                  >
+                    <Eye size={15} aria-hidden="true" />
+                    <span>Preview</span>
+                  </button>
+                </div>
+
+                <label htmlFor="body" className="sr-only">
+                  Body text
+                </label>
+                <textarea
+                  ref={bodyTextareaRef}
+                  id="body"
+                  rows={12}
+                  className="ep-compose-textarea"
+                  value={body}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setBody(nextVal);
+                    syncActiveFormats(
+                      nextVal,
+                      e.target.selectionStart ?? nextVal.length,
+                      e.target.selectionEnd ?? nextVal.length
+                    );
+                    if (bodyError) setBodyError(null);
+                  }}
+                  onSelect={() => syncActiveFormats()}
+                  onClick={() => syncActiveFormats()}
+                  onKeyUp={() => syncActiveFormats()}
+                  onFocus={() => syncActiveFormats()}
+                  placeholder="Body text — write what you have been noticing, questioning, or sitting with…"
+                />
+
+                <div className="ep-compose-body-footer" aria-live="polite">
+                  <span>
+                    {metrics.words} {metrics.words === 1 ? "word" : "words"} ·{" "}
+                    {metrics.minutes} min read
+                  </span>
+                  <span>## heading · &gt; quote · --- break</span>
+                </div>
               </div>
 
-              <div className="studio-field">
-                <div className="studio-field__header">
-                  <label htmlFor="body" className="editorial-label">
-                    Writing
-                  </label>
-                  <span className="studio-field__counter">
-                    Use ## for subheadings &middot; &gt; for pullquotes
-                  </span>
-                </div>
+              {bodyError && (
+                <p className="ep-compose-inline-error" role="alert">
+                  {bodyError}
+                </p>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="ep-compose-stack">
+            <div className="ep-compose-preview-bar">
+              <span>Reading preview</span>
+              <button
+                type="button"
+                className="ep-compose-mode-switch"
+                onClick={() => setMode("write")}
+              >
+                <PenLine size={14} aria-hidden="true" />
+                <span>Switch to Editor</span>
+              </button>
+            </div>
 
-                <div className="studio-editor-surface notebook-surface">
-                  <textarea
-                    id="body"
-                    rows={14}
-                    className="studio-body-textarea notebook-textarea"
-                    value={body}
-                    onChange={(e) => {
-                      setBody(e.target.value);
-                      if (bodyError) setBodyError(null);
+            <article
+              className="ep-compose-preview-card"
+              aria-label="Writing preview"
+            >
+              {selectedTheme && (
+                <p className="article-topic-kicker">
+                  <span
+                    className="story-topic-link"
+                    data-topic-tone={getTopicToneKey(selectedTheme.slug)}
+                  >
+                    {selectedTheme.label}
+                  </span>
+                </p>
+              )}
+
+              <h2
+                className={`studio-preview__title ${
+                  title.trim() ? "" : "is-placeholder"
+                }`}
+              >
+                {title.trim() || "Untitled writing"}
+              </h2>
+
+              <div className="studio-preview__byline">
+                <div className="article-author">
+                  <img
+                    className="article-author__avatar"
+                    src={authorAvatar}
+                    alt={displayAuthorName}
+                    width={40}
+                    height={40}
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      if (!e.currentTarget.src.endsWith("/images/default.png")) {
+                        e.currentTarget.src = "/images/default.png";
+                      }
                     }}
-                    placeholder="Write what you have been noticing, questioning, or living through..."
                   />
-                  <div className="studio-metrics-bar" aria-live="polite">
-                    <div className="studio-metrics-bar__stats">
-                      <span>
-                        {metrics.words} {metrics.words === 1 ? "word" : "words"}
-                      </span>
-                      <span className="story-meta__sep" aria-hidden="true">
-                        &middot;
-                      </span>
-                      <span>
-                        {metrics.paragraphs}{" "}
-                        {metrics.paragraphs === 1 ? "paragraph" : "paragraphs"}
-                      </span>
+                  <div className="article-author__info">
+                    <span className="article-author__name">
+                      {displayAuthorName}
+                    </span>
+                    <div className="article-author__meta">
+                      <span>{formatLongDate(new Date().toISOString())}</span>
                       <span className="story-meta__sep" aria-hidden="true">
                         &middot;
                       </span>
                       <span>{metrics.minutes} min read</span>
                     </div>
-                    <span>Save a private draft anytime</span>
                   </div>
                 </div>
-                {bodyError && (
-                  <p className="studio-field__error" role="alert">
-                    {bodyError}
-                  </p>
-                )}
               </div>
 
-              <div className="studio-field">
-                <div className="studio-field__header">
-                  <span className="editorial-label">Theme</span>
-                  <span className="studio-field__counter">
-                    Select one core theme
-                  </span>
-                </div>
-
-                <div
-                  className="ep-theme-picker-grid"
-                  role="radiogroup"
-                  aria-label="Select writing theme"
-                >
-                  {CANONICAL_THEMES.map((themeItem) => {
-                    const selected = topicSlug === themeItem.slug;
-                    return (
-                      <button
-                        key={themeItem.slug}
-                        type="button"
-                        role="radio"
-                        aria-checked={selected}
-                        data-topic-tone={getTopicToneKey(themeItem.slug)}
-                        className={`ep-theme-picker-btn ${
-                          selected ? "is-selected" : ""
-                        }`}
-                        onClick={() => {
-                          setTopicSlug(themeItem.slug);
-                          if (topicError) setTopicError(null);
-                        }}
-                      >
-                        <span className="ep-theme-picker-btn__title">
-                          {themeItem.label}
-                        </span>
-                        <span className="ep-theme-picker-btn__desc">
-                          {themeItem.description}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-                {topicError && (
-                  <p className="studio-field__error" role="alert">
-                    {topicError}
-                  </p>
-                )}
-              </div>
-
-              <div className="studio-field studio-field--compact">
-                <div className="studio-field__header">
-                  <span className="editorial-label">Publish Identity</span>
-                  {user && (
-                    <Link
-                      className="editorial-link--muted"
-                      to={`/user/profile/${user._id}?tab=edit`}
-                    >
-                      Manage pen name
-                    </Link>
-                  )}
-                </div>
-
-                <div
-                  className="ep-identity-toggle"
-                  role="radiogroup"
-                  aria-label="Author byline identity"
-                >
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={authorIdentity === "real"}
-                    className={`ep-identity-option ${
-                      authorIdentity === "real" ? "is-selected" : ""
-                    }`}
-                    onClick={() => setAuthorIdentity("real")}
-                  >
-                    <span className="ep-identity-option__label">Real Name</span>
-                    <span className="ep-identity-option__name">
-                      {user?.fullName || "Your name"}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={authorIdentity === "pen"}
-                    disabled={!hasPenName}
-                    className={`ep-identity-option ${
-                      authorIdentity === "pen" ? "is-selected" : ""
-                    }`}
-                    onClick={() => {
-                      if (hasPenName) setAuthorIdentity("pen");
-                    }}
-                  >
-                    <span className="ep-identity-option__label">Pen Name</span>
-                    <span className="ep-identity-option__name">
-                      {hasPenName ? user?.penName : "No pen name set"}
-                    </span>
-                  </button>
-                </div>
-
-                {!hasPenName && user && (
-                  <p className="editorial-help">
-                    Want to write under a pen name?{" "}
-                    <Link to={`/user/profile/${user._id}?tab=edit`}>
-                      Set your pen name in Profile Settings
-                    </Link>
-                    .
-                  </p>
-                )}
-              </div>
-
-              <div className="studio-field">
-                <div className="studio-field__header">
-                  <label htmlFor="coverImage" className="editorial-label">
-                    Optional Image
-                  </label>
-                  <span className="studio-field__counter">
-                    Optional &middot; Text-only posts are encouraged
-                  </span>
-                </div>
-
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  id="coverImage"
-                  className="studio-file-input"
-                  accept="image/jpeg,image/png,image/webp,image/gif"
-                  onChange={handleFileChange}
-                />
-
-                {!activeCoverPreview ? (
-                  <div
-                    className="studio-dropzone"
-                    role="button"
-                    tabIndex={0}
-                    aria-label="Upload optional image"
-                    onClick={() => fileInputRef.current?.click()}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        fileInputRef.current?.click();
-                      }
-                    }}
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={handleDrop}
-                  >
-                    <p className="studio-dropzone__title">
-                      Attach an optional image
-                    </p>
-                    <p className="studio-dropzone__hint">
-                      Your writing stands on its own without an image. Add one
-                      only if a photo or illustration belongs to the piece (JPG,
-                      PNG, WebP, GIF up to 8 MB).
-                    </p>
-                  </div>
-                ) : (
-                  <div className="studio-cover-preview">
-                    <div className="studio-cover-preview__media">
+              {activeCoverPreview && (
+                <div className="studio-preview__cover">
+                  <figure className="article-cover__figure">
+                    <div className="story-media-frame article-cover__frame">
                       <img
-                        className="studio-cover-preview__img"
+                        className="story-media-frame__img"
                         src={activeCoverPreview}
-                        alt={coverImageAlt || "Selected image preview"}
+                        alt={coverImageAlt || title || "Image preview"}
                       />
                     </div>
-                    <div className="studio-cover-preview__bar">
-                      <div className="studio-cover-preview__info">
-                        <span className="studio-cover-preview__name">
-                          {selectedFile
-                            ? selectedFile.name
-                            : "Current attached image"}
-                        </span>
-                        {selectedFile && (
-                          <span className="studio-cover-preview__size">
-                            {formatBytes(selectedFile.size)}
-                          </span>
-                        )}
-                      </div>
-                      <div className="studio-cover-preview__actions">
-                        <button
-                          type="button"
-                          className="btn-editorial btn-editorial-secondary btn-editorial-sm"
-                          onClick={() => fileInputRef.current?.click()}
-                        >
-                          Replace
-                        </button>
-                        <button
-                          type="button"
-                          className="btn-editorial btn-editorial-ghost btn-editorial-sm"
-                          onClick={handleRemoveCover}
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    </div>
-
-                    <div
-                      className="editorial-form-group"
-                      style={{ padding: "0 1rem 1rem", marginBottom: 0 }}
-                    >
-                      <label htmlFor="coverImageAlt" className="editorial-label">
-                        Image description / caption (optional)
-                      </label>
-                      <input
-                        id="coverImageAlt"
-                        type="text"
-                        className="editorial-input"
-                        maxLength={220}
-                        value={coverImageAlt}
-                        onChange={(e) => setCoverImageAlt(e.target.value)}
-                        placeholder="Describe the image for readers and screen readers"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {coverError && (
-                  <p className="studio-field__error" role="alert">
-                    {coverError}
-                  </p>
-                )}
-              </div>
-            </section>
-          ) : (
-            <section className="studio-panel" aria-label="Writing preview">
-              <div className="studio-preview-banner">
-                <span>
-                  Reading preview &mdash; save as a draft or publish whenever
-                  you are ready.
-                </span>
-                <button
-                  type="button"
-                  className="btn-editorial btn-editorial-ghost btn-editorial-sm"
-                  onClick={() => setMode("write")}
-                >
-                  Return to notebook
-                </button>
-              </div>
-
-              <article
-                className="studio-preview-card"
-                aria-label="Writing preview"
-              >
-                {selectedTheme && (
-                  <p className="article-topic-kicker">
-                    <span
-                      className="story-topic-link"
-                      data-topic-tone={getTopicToneKey(selectedTheme.slug)}
-                    >
-                      {selectedTheme.label}
-                    </span>
-                  </p>
-                )}
-
-                <h2
-                  className={`studio-preview__title ${
-                    title.trim() ? "" : "is-placeholder"
-                  }`}
-                >
-                  {title.trim() || "Untitled writing"}
-                </h2>
-
-                <div className="studio-preview__byline">
-                  <div className="article-author">
-                    <img
-                      className="article-author__avatar"
-                      src={authorAvatar}
-                      alt={displayAuthorName}
-                      width={44}
-                      height={44}
-                    />
-                    <div className="article-author__info">
-                      <span className="article-author__name">
-                        {displayAuthorName}
-                      </span>
-                      <div className="article-author__meta">
-                        <span>{formatLongDate(new Date().toISOString())}</span>
-                        <span className="story-meta__sep" aria-hidden="true">
-                          &middot;
-                        </span>
-                        <span>{metrics.minutes} min read</span>
-                      </div>
-                    </div>
-                  </div>
+                    {coverImageAlt.trim() && (
+                      <figcaption className="ep-article-figure-caption">
+                        {coverImageAlt.trim()}
+                      </figcaption>
+                    )}
+                  </figure>
                 </div>
+              )}
 
-                {activeCoverPreview && (
-                  <div className="studio-preview__cover">
-                    <figure className="article-cover__figure">
-                      <div className="story-media-frame article-cover__frame">
-                        <img
-                          className="story-media-frame__img"
-                          src={activeCoverPreview}
-                          alt={coverImageAlt || title || "Image preview"}
-                        />
-                      </div>
-                      {coverImageAlt.trim() && (
-                        <figcaption className="ep-article-figure-caption">
-                          {coverImageAlt.trim()}
-                        </figcaption>
-                      )}
-                    </figure>
-                  </div>
-                )}
-
-                <div className="article-prose">
-                  {previewBlocks.length > 0 ? (
-                    previewBlocks.map((block, idx) => {
-                      if (block.type === "heading") {
-                        return (
-                          <h2 className="article-prose__heading" key={idx}>
-                            {block.text}
-                          </h2>
-                        );
-                      }
-                      if (block.type === "quote") {
-                        return (
-                          <blockquote
-                            className="article-prose__pullquote"
-                            key={idx}
-                          >
-                            {block.text}
-                          </blockquote>
-                        );
-                      }
-                      if (block.type === "divider") {
-                        return (
-                          <hr className="article-prose__divider" key={idx} />
-                        );
-                      }
+              <div className="article-prose">
+                {previewBlocks.length > 0 ? (
+                  previewBlocks.map((block, idx) => {
+                    if (block.type === "heading") {
                       return (
-                        <p
-                          className={block.isLead ? "article-prose__lead" : ""}
+                        <h2 className="article-prose__heading" key={idx}>
+                          {block.text}
+                        </h2>
+                      );
+                    }
+                    if (block.type === "quote") {
+                      return (
+                        <blockquote
+                          className="article-prose__pullquote"
                           key={idx}
                         >
-                          {(block.lines || []).map((line, lIdx) => (
-                            <Fragment key={lIdx}>
-                              {line}
-                              {lIdx < (block.lines?.length || 0) - 1 && <br />}
-                            </Fragment>
-                          ))}
-                        </p>
+                          {block.text}
+                        </blockquote>
                       );
-                    })
-                  ) : (
-                    <p className="studio-preview__empty">
-                      Nothing written yet. Return to Write to begin your page.
-                    </p>
-                  )}
-                </div>
-              </article>
-            </section>
-          )}
+                    }
+                    if (block.type === "divider") {
+                      return (
+                        <hr className="article-prose__divider" key={idx} />
+                      );
+                    }
+                    return (
+                      <p
+                        className={block.isLead ? "article-prose__lead" : ""}
+                        key={idx}
+                      >
+                        {(block.lines || []).map((line, lIdx) => (
+                          <Fragment key={lIdx}>
+                            {line}
+                            {lIdx < (block.lines?.length || 0) - 1 && <br />}
+                          </Fragment>
+                        ))}
+                      </p>
+                    );
+                  })
+                ) : (
+                  <p className="studio-preview__empty">
+                    Nothing written yet. Switch back to the editor to begin.
+                  </p>
+                )}
+              </div>
+            </article>
+          </div>
+        )}
 
-          <div className="studio-footer-bar">
-            <p className="studio-footer-bar__meta">
-              Writing as <strong>{displayAuthorName}</strong>
-            </p>
-            <div className="studio-footer-bar__actions">
-              {isEdit && (
-                <button
-                  type="button"
-                  className="btn-editorial btn-editorial-ghost writing-delete__trigger"
-                  disabled={Boolean(submittingIntent)}
-                  onClick={() => setConfirmDeleteOpen(true)}
-                >
-                  Delete
-                </button>
-              )}
-              <Link className="btn-editorial btn-editorial-ghost" to={backHref}>
-                Cancel
-              </Link>
+        <div className="ep-compose-actions">
+          <div className="ep-compose-actions__left">
+            {isEdit && (
               <button
                 type="button"
-                className="btn-editorial btn-editorial-secondary"
+                className="ep-pill-btn ep-pill-btn--danger-ghost"
                 disabled={Boolean(submittingIntent)}
-                onClick={() => void handleSubmit("draft")}
+                onClick={() => setConfirmDeleteOpen(true)}
               >
-                {submittingIntent === "draft" ? "Saving…" : draftLabel}
+                <Trash2 size={14} aria-hidden="true" />
+                <span>Delete</span>
               </button>
-              <button
-                type="button"
-                className="btn-editorial btn-editorial-primary"
-                disabled={Boolean(submittingIntent)}
-                onClick={() => void handleSubmit("published")}
-              >
-                {submittingIntent === "published"
-                  ? isCurrentlyPublished
-                    ? "Saving…"
-                    : "Publishing…"
-                  : publishLabel}
-              </button>
-            </div>
+            )}
+            <Link className="ep-compose-cancel-link" to={backHref}>
+              Cancel
+            </Link>
+          </div>
+
+          <div className="ep-compose-actions__right">
+            <button
+              type="button"
+              className="ep-pill-btn ep-pill-btn--ghost ep-pill-btn--lg"
+              disabled={Boolean(submittingIntent)}
+              onClick={() => void handleSubmit("draft")}
+            >
+              {submittingIntent === "draft" ? "Saving…" : draftLabel}
+            </button>
+            <button
+              type="button"
+              className="ep-pill-btn ep-pill-btn--primary ep-pill-btn--lg"
+              disabled={Boolean(submittingIntent)}
+              onClick={() => void handleSubmit("published")}
+            >
+              {submittingIntent === "published"
+                ? isCurrentlyPublished
+                  ? "Saving…"
+                  : "Publishing…"
+                : publishLabel}
+            </button>
           </div>
         </div>
       </div>
