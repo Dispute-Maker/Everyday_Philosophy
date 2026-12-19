@@ -6,8 +6,17 @@ const MIN_PRODUCTION_SECRET_LENGTH = 32;
 const DEFAULT_TOKEN_EXPIRY = "7d";
 const TOKEN_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
+function isStrictProduction() {
+  return (
+    process.env.NODE_ENV === "production" ||
+    process.env.VERCEL === "1" ||
+    process.env.VERCEL_ENV === "production" ||
+    process.env.VERCEL_ENV === "preview"
+  );
+}
+
 function resolveJwtSecret() {
-  const isProduction = process.env.NODE_ENV === "production";
+  const isProduction = isStrictProduction();
   const configured =
     typeof process.env.JWT_SECRET === "string"
       ? process.env.JWT_SECRET.trim()
@@ -28,12 +37,12 @@ function resolveJwtSecret() {
 
   if (isProduction) {
     throw new Error(
-      "FATAL: JWT_SECRET environment variable is required when NODE_ENV=production."
+      "FATAL: JWT_SECRET environment variable is required in production/Vercel deployments."
     );
   }
 
   console.warn(
-    "[Blogify] JWT_SECRET is not set — using an ephemeral random secret for this development session."
+    "[Everyday Philosophy] JWT_SECRET is not set — using an ephemeral random secret for this development session."
   );
   return crypto.randomBytes(32).toString("hex");
 }
@@ -46,12 +55,17 @@ const jwtExpiresIn =
     : DEFAULT_TOKEN_EXPIRY;
 
 function createTokenForUser(user) {
+  const tokenVersion =
+    typeof user.tokenVersion === "number" && Number.isFinite(user.tokenVersion)
+      ? user.tokenVersion
+      : 0;
   const payload = {
     _id: String(user._id),
     fullName: user.fullName,
     email: user.email,
     profileImageURL: user.profileImageURL || "/images/default.png",
     role: user.role || "USER",
+    tokenVersion,
   };
   return JWT.sign(payload, jwtSecret, {
     algorithm: "HS256",
@@ -66,14 +80,53 @@ function validateToken(token) {
   const payload = JWT.verify(token, jwtSecret, {
     algorithms: ["HS256"],
   });
-  if (!payload || typeof payload !== "object" || typeof payload._id !== "string" || !payload._id.trim()) {
+  if (
+    !payload ||
+    typeof payload !== "object" ||
+    typeof payload._id !== "string" ||
+    !payload._id.trim()
+  ) {
     throw new Error("Invalid authentication token payload.");
   }
   return payload;
 }
 
+function extractTokenCandidates(req, cookieName = "token") {
+  const candidates = [];
+  const rawHeader =
+    req && req.headers && typeof req.headers.cookie === "string"
+      ? req.headers.cookie
+      : "";
+  if (rawHeader) {
+    const prefix = `${cookieName}=`;
+    for (const part of rawHeader.split(";")) {
+      const trimmed = part.trim();
+      if (!trimmed.startsWith(prefix)) continue;
+      const rawValue = trimmed.slice(prefix.length).trim();
+      if (!rawValue) continue;
+      try {
+        const decoded = decodeURIComponent(rawValue);
+        if (decoded && !candidates.includes(decoded)) {
+          candidates.push(decoded);
+        }
+      } catch {
+        if (!candidates.includes(rawValue)) {
+          candidates.push(rawValue);
+        }
+      }
+    }
+  }
+
+  const parsed = req && req.cookies ? req.cookies[cookieName] : "";
+  if (typeof parsed === "string" && parsed.trim() && !candidates.includes(parsed.trim())) {
+    candidates.push(parsed.trim());
+  }
+
+  return candidates;
+}
+
 function getAuthCookieOptions(req) {
-  const isProduction = process.env.NODE_ENV === "production";
+  const isProduction = isStrictProduction();
   const isHttps =
     isProduction ||
     Boolean(req && (req.secure || req.headers["x-forwarded-proto"] === "https"));
@@ -103,10 +156,32 @@ function getClearCookieOptions(req) {
   return opts;
 }
 
+function clearAuthCookies(res, req, cookieName = "token") {
+  const primary = getClearCookieOptions(req);
+  res.clearCookie(cookieName, primary);
+  if (primary.partitioned) {
+    // Also expire any legacy unpartitioned or SameSite=Lax cookie left from older deploys
+    res.clearCookie(cookieName, {
+      httpOnly: true,
+      secure: true,
+      sameSite: "none",
+      path: "/",
+    });
+    res.clearCookie(cookieName, {
+      httpOnly: true,
+      secure: true,
+      sameSite: "lax",
+      path: "/",
+    });
+  }
+}
+
 module.exports = {
   createTokenForUser,
   validateToken,
+  extractTokenCandidates,
   getAuthCookieOptions,
   getClearCookieOptions,
+  clearAuthCookies,
   resolveJwtSecret,
 };

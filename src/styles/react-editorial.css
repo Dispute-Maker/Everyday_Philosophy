@@ -2867,6 +2867,67 @@ body.home-poster-page .site-header.ep-navbar,
   }
 }
 
+.ep-password-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.ep-password-field__input {
+  width: 100%;
+  padding-right: 2.75rem !important;
+}
+
+.ep-password-toggle {
+  position: absolute;
+  right: 0.45rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.ep-password-toggle:hover,
+.ep-password-toggle:focus-visible {
+  color: var(--color-text);
+  background-color: rgba(38, 66, 52, 0.08);
+  outline: none;
+}
+
+.ep-password-toggle:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ep-auth-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.ep-auth-forgot-link {
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--color-accent, #264234);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.ep-auth-forgot-link:hover,
+.ep-auth-forgot-link:focus-visible {
+  text-decoration: underline;
+}
+
 .ep-footer-legal {
   display: flex;
   flex-wrap: wrap;

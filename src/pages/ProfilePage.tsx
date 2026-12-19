@@ -21,6 +21,7 @@ import { api, ApiError } from "../api/client";
 import { EditorialSelect } from "../components/EditorialSelect";
 import { FeedEntryCard } from "../components/FeedEntryCard";
 import { ConfirmDialog } from "../components/Modals";
+import { PasswordInput } from "../components/PasswordInput";
 import { SmoothCommentIcon, SmoothShareIcon } from "../components/SmoothIcons";
 import { useAuth } from "../context/AuthContext";
 import type { PostSummary, ProfileCommentItem } from "../types";
@@ -96,7 +97,7 @@ export function ProfilePage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { user, setUser, logout } = useAuth();
+  const { user, loading: authLoading, setUser, logout } = useAuth();
 
   const rawTab = searchParams.get("tab") || "overview";
   const activeTab: ProfileTab =
@@ -160,7 +161,7 @@ export function ProfilePage() {
   const [passwordError, setPasswordError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!id) return;
+    if (!id || authLoading) return;
     let active = true;
     setLoading(true);
     setError(null);
@@ -197,7 +198,7 @@ export function ProfilePage() {
     return () => {
       active = false;
     };
-  }, [id]);
+  }, [id, authLoading, user?._id]);
 
   useEffect(() => {
     if (!user || !isOwner) return;
@@ -358,31 +359,46 @@ export function ProfilePage() {
       setAvatarFile(null);
       setRemoveAvatar(false);
       setAvatarPreview(res.user.profileImageURL || "/images/default.png");
+      const nextPreferred = res.user.preferredAuthorIdentity === "pen" && res.user.penName?.trim();
+      const nextAuthorDisplay = nextPreferred
+        ? res.user.penName!.trim()
+        : res.user.fullName;
       setAuthor((prev) =>
         prev
           ? {
               ...prev,
               fullName: res.user.fullName,
-              displayAuthorName: res.user.fullName,
+              penName: res.user.penName,
+              preferredAuthorIdentity: res.user.preferredAuthorIdentity,
+              displayAuthorName: nextAuthorDisplay,
               bio: res.user.bio,
               profileImageURL: res.user.profileImageURL,
             }
           : prev
       );
       setPosts((prev) =>
-        prev.map((item) => ({
-          ...item,
-          displayAuthorName: res.user.fullName,
-          createdBy: item.createdBy
-            ? {
-                ...item.createdBy,
-                fullName: res.user.fullName,
-                displayAuthorName: res.user.fullName,
-                profileImageURL: res.user.profileImageURL,
-                bio: res.user.bio,
-              }
-            : item.createdBy,
-        }))
+        prev.map((item) => {
+          const itemUsesPen =
+            item.authorIdentity === "pen" && Boolean(res.user.penName?.trim());
+          const itemDisplay = itemUsesPen
+            ? res.user.penName!.trim()
+            : res.user.fullName;
+          return {
+            ...item,
+            displayAuthorName: itemDisplay,
+            createdBy: item.createdBy
+              ? {
+                  ...item.createdBy,
+                  fullName: res.user.fullName,
+                  penName: res.user.penName,
+                  preferredAuthorIdentity: res.user.preferredAuthorIdentity,
+                  displayAuthorName: itemDisplay,
+                  profileImageURL: res.user.profileImageURL,
+                  bio: res.user.bio,
+                }
+              : item.createdBy,
+          };
+        })
       );
       setProfileSuccess("Your profile was saved.");
     } catch (err) {
@@ -1487,9 +1503,8 @@ export function ProfilePage() {
                         >
                           Current Password
                         </label>
-                        <input
+                        <PasswordInput
                           id="currentPassword"
-                          type="password"
                           className="ep-edit-input"
                           value={currentPassword}
                           onChange={(e) => setCurrentPassword(e.target.value)}
@@ -1504,9 +1519,8 @@ export function ProfilePage() {
                           <label htmlFor="newPassword" className="ep-edit-label">
                             New Password
                           </label>
-                          <input
+                          <PasswordInput
                             id="newPassword"
-                            type="password"
                             className="ep-edit-input"
                             value={newPassword}
                             onChange={(e) => setNewPassword(e.target.value)}
@@ -1524,9 +1538,8 @@ export function ProfilePage() {
                           >
                             Confirm New Password
                           </label>
-                          <input
+                          <PasswordInput
                             id="confirmPassword"
-                            type="password"
                             className="ep-edit-input"
                             value={confirmPassword}
                             onChange={(e) => setConfirmPassword(e.target.value)}

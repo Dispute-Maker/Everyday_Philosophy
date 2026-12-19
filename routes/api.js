@@ -13,8 +13,13 @@ const {
 const {
   createTokenForUser,
   getAuthCookieOptions,
-  getClearCookieOptions,
+  clearAuthCookies,
 } = require("../services/authentication");
+const {
+  isEmailProviderConfigured,
+  resolveAppBaseUrl,
+  sendPasswordResetEmail,
+} = require("../services/email");
 const {
   CANONICAL_THEMES,
   escapeRegExp,
@@ -326,9 +331,12 @@ router.post("/auth/signin", authRateLimiter, async (req, res, next) => {
   try {
     const token = await User.matchPasswordAndGenerateToken(email, password);
     const dbUser = await User.findOne({ email });
+    if (!dbUser) {
+      return res.status(401).json({ error: "Incorrect email or password." });
+    }
     res.cookie("token", token, getAuthCookieOptions(req));
     return res.json({
-      user: dbUser ? serializePrivateUser(dbUser) : null,
+      user: serializePrivateUser(dbUser),
     });
   } catch (err) {
     if (isDatabaseUnavailableError(err)) {
@@ -341,8 +349,118 @@ router.post("/auth/signin", authRateLimiter, async (req, res, next) => {
 });
 
 router.post("/auth/logout", (req, res) => {
-  res.clearCookie("token", getClearCookieOptions(req));
+  clearAuthCookies(res, req);
   return res.json({ ok: true });
+});
+
+router.post("/auth/forgot-password", authRateLimiter, async (req, res, next) => {
+  try {
+    if (req.rateLimitExceeded) {
+      return res.status(429).json({ error: req.rateLimitExceeded.message });
+    }
+
+    const email =
+      typeof req.body.email === "string"
+        ? req.body.email.trim().toLowerCase()
+        : "";
+    if (!email || email.length > 254 || !EMAIL_PATTERN.test(email)) {
+      return res.status(400).json({
+        error: "Please enter a valid email address.",
+      });
+    }
+
+    if (!isEmailProviderConfigured()) {
+      return res.status(503).json({
+        error:
+          "Password reset email delivery is not configured yet. Please contact the site administrator.",
+      });
+    }
+
+    const resetRequest = await User.createPasswordResetToken(email);
+    if (resetRequest) {
+      const baseUrl = resolveAppBaseUrl(req);
+      const resetUrl = `${baseUrl}/user/reset-password?token=${encodeURIComponent(
+        resetRequest.token
+      )}`;
+      const delivery = await sendPasswordResetEmail({
+        to: resetRequest.user.email,
+        fullName: resetRequest.user.fullName,
+        resetUrl,
+      });
+      if (!delivery.sent) {
+        console.warn(
+          "[Everyday Philosophy] Password reset email delivery failed:",
+          delivery.reason
+        );
+        return res.status(502).json({
+          error:
+            "Unable to send reset email right now. Please try again in a few minutes.",
+        });
+      }
+    }
+
+    return res.json({
+      ok: true,
+      message:
+        "If an account exists for that email address, we've sent a password reset link.",
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.get("/auth/reset-password/validate", async (req, res, next) => {
+  try {
+    const token =
+      typeof req.query.token === "string" ? req.query.token.trim() : "";
+    if (!token) {
+      return res.json({ valid: false });
+    }
+    const valid = await User.verifyPasswordResetToken(token);
+    return res.json({ valid });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.post("/auth/reset-password", authRateLimiter, async (req, res, next) => {
+  try {
+    if (req.rateLimitExceeded) {
+      return res.status(429).json({ error: req.rateLimitExceeded.message });
+    }
+
+    const token =
+      typeof req.body.token === "string" ? req.body.token.trim() : "";
+    const newPassword =
+      typeof req.body.newPassword === "string" ? req.body.newPassword : "";
+
+    if (!token) {
+      return res.status(400).json({
+        error: "Password reset link is missing or invalid.",
+      });
+    }
+    if (
+      newPassword.length < MIN_PASSWORD_LENGTH ||
+      newPassword.length > MAX_PASSWORD_LENGTH
+    ) {
+      return res.status(400).json({
+        error: `New password must be between ${MIN_PASSWORD_LENGTH} and ${MAX_PASSWORD_LENGTH} characters.`,
+      });
+    }
+
+    const result = await User.consumePasswordResetToken(token, newPassword);
+    if (!result.ok) {
+      return res.status(400).json({ error: result.error });
+    }
+
+    clearAuthCookies(res, req);
+    return res.json({
+      ok: true,
+      message: "Your password has been updated. You can now sign in.",
+    });
+  } catch (err) {
+    return next(err);
+  }
 });
 
 // ==================== DISCOVERY & POSTS ====================
@@ -1028,6 +1146,9 @@ router.patch(
       if (req.rateLimitExceeded) {
         return res.status(429).json({ error: req.rateLimitExceeded.message });
       }
+      if (!isValidResourceId(req.params.id)) {
+        return res.status(400).json({ error: "Invalid writing ID." });
+      }
       const blog = await Blog.findById(req.params.id);
       if (!blog) {
         return res.status(404).json({ error: "Writing not found." });
@@ -1065,6 +1186,9 @@ router.delete(
     try {
       if (req.rateLimitExceeded) {
         return res.status(429).json({ error: req.rateLimitExceeded.message });
+      }
+      if (!isValidResourceId(req.params.id)) {
+        return res.status(400).json({ error: "Invalid writing ID." });
       }
       const blog = await Blog.findById(req.params.id);
       if (!blog) {
@@ -1107,6 +1231,9 @@ router.put(
         return res.status(429).json({ error: req.rateLimitExceeded.message });
       }
 
+      if (!isValidResourceId(req.params.id)) {
+        return res.status(400).json({ error: "Invalid writing ID." });
+      }
       const blog = await Blog.findById(req.params.id);
       if (!blog || blog.status === "draft") {
         return res.status(404).json({ error: "Writing not found." });
@@ -1146,6 +1273,9 @@ router.put(
 
 async function handleApiBookmark(req, res, next, forcedAction) {
   try {
+    if (!isValidResourceId(req.params.id)) {
+      return res.status(400).json({ error: "Invalid writing ID." });
+    }
     const exists = await Blog.existsById(req.params.id, { publishedOnly: true });
     if (!exists && forcedAction !== "remove") {
       return res.status(404).json({ error: "Writing not found." });
@@ -1244,6 +1374,9 @@ router.post(
         req.body.parentCommentId.trim()
       ) {
         const candidateParentId = req.body.parentCommentId.trim();
+        if (!isValidResourceId(candidateParentId)) {
+          return res.status(400).json({ error: "Invalid parent comment ID." });
+        }
         const parentComment = await Comment.findById(candidateParentId);
         if (!parentComment) {
           return res.status(404).json({ error: "Parent comment not found." });
@@ -1285,6 +1418,9 @@ router.patch(
     try {
       if (req.rateLimitExceeded) {
         return res.status(429).json({ error: req.rateLimitExceeded.message });
+      }
+      if (!isValidResourceId(req.params.commentId)) {
+        return res.status(400).json({ error: "Invalid comment ID." });
       }
       const comment = await Comment.findById(req.params.commentId);
       if (!comment) {
@@ -1334,6 +1470,9 @@ router.delete(
     try {
       if (req.rateLimitExceeded) {
         return res.status(429).json({ error: req.rateLimitExceeded.message });
+      }
+      if (!isValidResourceId(req.params.commentId)) {
+        return res.status(400).json({ error: "Invalid comment ID." });
       }
       const comment = await Comment.findById(req.params.commentId);
       if (!comment) {
@@ -1564,6 +1703,11 @@ router.patch(
       );
       if (!result.ok) {
         return res.status(400).json({ error: result.error });
+      }
+
+      if (result.user) {
+        const refreshedToken = createTokenForUser(result.user);
+        res.cookie("token", refreshedToken, getAuthCookieOptions(req));
       }
 
       return res.json({ ok: true });

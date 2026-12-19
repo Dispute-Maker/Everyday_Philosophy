@@ -1,6 +1,7 @@
 const {
   validateToken,
-  getClearCookieOptions,
+  extractTokenCandidates,
+  clearAuthCookies,
 } = require("../services/authentication");
 const {
   expectsJsonResponse,
@@ -11,22 +12,45 @@ const { isDatabaseUnavailableError } = require("../services/database");
 
 function checkForAuthenticationCookie(cookieName) {
   return async (req, res, next) => {
-    const tokenCookieValue = req.cookies && req.cookies[cookieName];
+    const candidates = extractTokenCandidates(req, cookieName);
 
-    if (!tokenCookieValue) {
+    if (candidates.length === 0) {
       return next();
     }
 
-    try {
-      const userPayload = validateToken(tokenCookieValue);
-      const dbUser = await User.findById(
-        userPayload._id,
-        "fullName penName preferredAuthorIdentity email profileImageURL role bio createdAt"
-      );
-      if (dbUser) {
+    let resolvedUser = null;
+    let sawDbError = null;
+
+    for (const tokenCookieValue of candidates) {
+      try {
+        const userPayload = validateToken(tokenCookieValue);
+        const dbUser = await User.findById(
+          userPayload._id,
+          "fullName penName preferredAuthorIdentity email profileImageURL role bio tokenVersion createdAt"
+        );
+        if (!dbUser) {
+          continue;
+        }
         const plain =
-          typeof dbUser.toObject === "function" ? dbUser.toObject() : { ...dbUser };
-        req.user = {
+          typeof dbUser.toObject === "function"
+            ? dbUser.toObject()
+            : { ...dbUser };
+        const dbTokenVersion =
+          typeof plain.tokenVersion === "number" &&
+          Number.isFinite(plain.tokenVersion)
+            ? plain.tokenVersion
+            : 0;
+        const payloadTokenVersion =
+          typeof userPayload.tokenVersion === "number" &&
+          Number.isFinite(userPayload.tokenVersion)
+            ? userPayload.tokenVersion
+            : 0;
+
+        if (payloadTokenVersion !== dbTokenVersion) {
+          continue;
+        }
+
+        resolvedUser = {
           _id: String(plain._id),
           fullName: plain.fullName,
           penName: typeof plain.penName === "string" ? plain.penName : "",
@@ -36,17 +60,26 @@ function checkForAuthenticationCookie(cookieName) {
           profileImageURL: plain.profileImageURL || "/images/default.png",
           role: plain.role || "USER",
           bio: typeof plain.bio === "string" ? plain.bio : "",
+          tokenVersion: dbTokenVersion,
           createdAt: plain.createdAt || null,
         };
-      } else {
-        // User no longer exists (or session references a stale/phantom ID); clear the cookie.
-        res.clearCookie(cookieName, getClearCookieOptions(req));
+        break;
+      } catch (err) {
+        if (isDatabaseUnavailableError(err)) {
+          sawDbError = err;
+          break;
+        }
       }
-    } catch (err) {
-      if (isDatabaseUnavailableError(err)) {
-        return next(err);
-      }
-      res.clearCookie(cookieName, getClearCookieOptions(req));
+    }
+
+    if (sawDbError) {
+      return next(sawDbError);
+    }
+
+    if (resolvedUser) {
+      req.user = resolvedUser;
+    } else {
+      clearAuthCookies(res, req, cookieName);
     }
 
     return next();

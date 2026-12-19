@@ -19,7 +19,7 @@ const MediaAsset = require("./models/mediaAsset");
 const {
   checkForAuthenticationCookie,
 } = require("./middleware/authentication");
-const { getClearCookieOptions } = require("./services/authentication");
+const { clearAuthCookies } = require("./services/authentication");
 const { expectsJsonResponse } = require("./services/storyHelpers");
 
 const PORT = process.env.PORT || 3000;
@@ -194,8 +194,34 @@ function createApp() {
   // Primary REST API for React SPA (ensures MongoDB is ready BEFORE cookie lookup or route handlers)
   app.use(
     "/api",
+    (req, res, next) => {
+      res.setHeader("Vary", "Cookie");
+      if (
+        req.method !== "GET" ||
+        req.path.startsWith("/auth/") ||
+        req.path.startsWith("/me/") ||
+        req.path.startsWith("/admin/")
+      ) {
+        res.setHeader(
+          "Cache-Control",
+          "no-store, no-cache, must-revalidate, private"
+        );
+        res.setHeader("Pragma", "no-cache");
+      }
+      return next();
+    },
     ensureDbReady,
     authCookieMiddleware,
+    (req, res, next) => {
+      if (req.user) {
+        res.setHeader(
+          "Cache-Control",
+          "no-store, no-cache, must-revalidate, private"
+        );
+        res.setHeader("Pragma", "no-cache");
+      }
+      return next();
+    },
     apiRoute,
     (req, res) => {
       return res.status(404).json({ error: "Not found" });
@@ -205,7 +231,7 @@ function createApp() {
 
   // Compatibility GET /user/logout + POST legacy endpoints
   app.get("/user/logout", (req, res) => {
-    res.clearCookie("token", getClearCookieOptions(req));
+    clearAuthCookies(res, req);
     return res.redirect("/");
   });
 

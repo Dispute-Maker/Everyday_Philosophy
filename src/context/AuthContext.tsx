@@ -6,7 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { api } from "../api/client";
+import { api, ApiError, setUnauthorizedHandler } from "../api/client";
 import type { AuthUser } from "../types";
 
 interface AuthContextValue {
@@ -32,10 +32,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refreshUser = useCallback(async () => {
     try {
       const data = await api.getMe();
-      setUser(data.user || null);
-      return data.user || null;
-    } catch {
-      setUser(null);
+      const nextUser = data?.user || null;
+      setUser(nextUser);
+      return nextUser;
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setUser(null);
+        return null;
+      }
+      // Do not clear an existing authenticated session on transient network/5xx errors
       return null;
     } finally {
       setLoading(false);
@@ -43,7 +48,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setUser(null);
+    });
     void refreshUser();
+    return () => {
+      setUnauthorizedHandler(null);
+    };
   }, [refreshUser]);
 
   const signin = useCallback(async (email: string, password: string) => {

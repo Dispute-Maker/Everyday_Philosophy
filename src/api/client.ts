@@ -19,6 +19,28 @@ export class ApiError extends Error {
   }
 }
 
+const REQUEST_TIMEOUT_MS = 25000;
+
+let unauthorizedHandler: ((url: string) => void) | null = null;
+
+export function setUnauthorizedHandler(handler: ((url: string) => void) | null) {
+  unauthorizedHandler = handler;
+}
+
+function shouldNotifyUnauthorized(url: string): boolean {
+  if (!url) return false;
+  if (
+    url.startsWith("/api/auth/signin") ||
+    url.startsWith("/api/auth/signup") ||
+    url.startsWith("/api/auth/logout") ||
+    url.startsWith("/api/auth/forgot-password") ||
+    url.startsWith("/api/auth/reset-password")
+  ) {
+    return false;
+  }
+  return true;
+}
+
 async function request<T>(
   url: string,
   options: RequestInit = {}
@@ -33,17 +55,43 @@ async function request<T>(
     headers.set("Content-Type", "application/json");
   }
 
-  const response = await fetch(url, {
-    credentials: "include",
-    ...options,
-    headers,
-  });
+  const controller = new AbortController();
+  const timer =
+    typeof window !== "undefined"
+      ? window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+      : null;
+
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      credentials: "include",
+      cache: "no-store",
+      ...options,
+      headers,
+      signal: options.signal || controller.signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new ApiError("The request timed out. Please try again.", 408);
+    }
+    throw new ApiError(
+      "Network connection error. Please check your connection and try again.",
+      0
+    );
+  } finally {
+    if (timer !== null && typeof window !== "undefined") {
+      window.clearTimeout(timer);
+    }
+  }
 
   const contentType = response.headers.get("content-type") || "";
   const isJson = contentType.includes("application/json");
   const payload = isJson ? await response.json().catch(() => null) : null;
 
   if (!response.ok) {
+    if (response.status === 401 && shouldNotifyUnauthorized(url)) {
+      unauthorizedHandler?.(url);
+    }
     const message =
       (payload && typeof payload.error === "string" && payload.error) ||
       `Request failed (${response.status})`;
@@ -76,6 +124,32 @@ export const api = {
     return request<{ ok: boolean }>("/api/auth/logout", {
       method: "POST",
     });
+  },
+
+  requestPasswordReset(email: string) {
+    return request<{ ok: boolean; message: string }>(
+      "/api/auth/forgot-password",
+      {
+        method: "POST",
+        body: JSON.stringify({ email }),
+      }
+    );
+  },
+
+  validatePasswordResetToken(token: string) {
+    return request<{ valid: boolean }>(
+      `/api/auth/reset-password/validate?token=${encodeURIComponent(token)}`
+    );
+  },
+
+  resetPassword(token: string, newPassword: string) {
+    return request<{ ok: boolean; message: string }>(
+      "/api/auth/reset-password",
+      {
+        method: "POST",
+        body: JSON.stringify({ token, newPassword }),
+      }
+    );
   },
 
   getPosts(params: {

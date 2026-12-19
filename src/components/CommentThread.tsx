@@ -65,7 +65,7 @@ export function CommentThread({
   onRefreshComments,
   onReportComment,
 }: CommentThreadProps) {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const [composerOpen, setComposerOpen] = useState(false);
@@ -243,16 +243,29 @@ export function CommentThread({
   const visibleComments = useMemo(() => {
     const filtered = normalizedQuery
       ? comments.filter((comment) => {
-          const authorMatch = (comment.createdBy?.fullName || "")
-            .toLowerCase()
-            .includes(normalizedQuery);
+          const cAuthor = (
+            comment.createdBy?.displayAuthorName ||
+            comment.createdBy?.fullName ||
+            ""
+          ).toLowerCase();
+          const authorMatch =
+            cAuthor.includes(normalizedQuery) ||
+            (comment.createdBy?.fullName || "")
+              .toLowerCase()
+              .includes(normalizedQuery);
           const bodyMatch = comment.content
             .toLowerCase()
             .includes(normalizedQuery);
           const replyMatch = (comment.replies || []).some((reply) => {
-            const rAuthor = (reply.createdBy?.fullName || "").toLowerCase();
+            const rDisplay = (
+              reply.createdBy?.displayAuthorName ||
+              reply.createdBy?.fullName ||
+              ""
+            ).toLowerCase();
+            const rFull = (reply.createdBy?.fullName || "").toLowerCase();
             return (
-              rAuthor.includes(normalizedQuery) ||
+              rDisplay.includes(normalizedQuery) ||
+              rFull.includes(normalizedQuery) ||
               reply.content.toLowerCase().includes(normalizedQuery)
             );
           });
@@ -300,7 +313,9 @@ export function CommentThread({
           </div>
         )}
 
-        {user ? (
+        {authLoading ? (
+          <div className="ep-loading-state">Checking your session…</div>
+        ) : user ? (
           composerOpen ? (
             <form
               className="comment-composer comment-composer--expanded"
