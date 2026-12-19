@@ -32,9 +32,19 @@ const IS_PRODUCTION = isProductionEnv();
 function createDatabaseMiddleware() {
   return async function ensureDbReady(req, res, next) {
     try {
-      await ensureDatabaseConnection();
+      const dbStatus = await ensureDatabaseConnection();
+      req.dbDiag = {
+        attempted: Boolean(dbStatus && dbStatus.attempted),
+        reused: Boolean(dbStatus && dbStatus.reused),
+        outcome: dbStatus && dbStatus.outcome ? dbStatus.outcome : "unknown",
+      };
       return next();
     } catch (err) {
+      req.dbDiag = {
+        attempted: true,
+        reused: false,
+        outcome: "failed",
+      };
       if (isDatabaseUnavailableError(err)) {
         return next(err);
       }

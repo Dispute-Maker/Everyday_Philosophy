@@ -1,8 +1,8 @@
+const mongoose = require("mongoose");
 const Theme = require("../models/theme");
 const User = require("../models/user");
 const Blog = require("../models/blog");
 const Vote = require("../models/vote");
-const { isDbConnected } = require("./memoryStore");
 const { CANONICAL_THEMES } = require("./storyHelpers");
 const {
   EDITORIAL_PUBLISHER,
@@ -31,7 +31,8 @@ async function migrateExistingVotes({ quiet = false } = {}) {
 }
 
 async function seedEditorialContent({ quiet = false } = {}) {
-  const storageMode = isDbConnected() ? "mongodb" : "memory";
+  const storageMode =
+    mongoose.connection.readyState === 1 ? "mongodb" : "memory";
   await Theme.syncCanonicalThemes(CANONICAL_THEMES);
 
   const editorialAccount = await User.findOrCreateEditorialAccount(

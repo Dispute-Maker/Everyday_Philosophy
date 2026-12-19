@@ -131,8 +131,25 @@ function persistMemoryStore() {
 
 loadStoreFromDisk();
 
+function createDbDisconnectedError() {
+  const err = new Error(
+    "Database service is temporarily unavailable. Please try again shortly."
+  );
+  err.name = "DatabaseUnavailableError";
+  err.code = "DB_DISCONNECTED";
+  err.status = 503;
+  err.isDatabaseUnavailable = true;
+  return err;
+}
+
 function isDbConnected() {
-  return mongoose.connection.readyState === 1;
+  if (mongoose.connection.readyState === 1) {
+    return true;
+  }
+  if (isProduction()) {
+    throw createDbDisconnectedError();
+  }
+  return false;
 }
 
 function generateId() {
@@ -142,6 +159,7 @@ function generateId() {
 module.exports = {
   memoryStore,
   isDbConnected,
+  isProduction,
   generateId,
   persistMemoryStore,
   STORE_FILE,

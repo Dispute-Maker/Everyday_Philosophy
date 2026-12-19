@@ -8,7 +8,13 @@ const {
   sanitizeRelativeNextUrl,
 } = require("../services/storyHelpers");
 const User = require("../models/user");
-const { isDatabaseUnavailableError } = require("../services/database");
+const {
+  ensureDatabaseConnection,
+  isDatabaseConnected,
+  isDatabaseUnavailableError,
+  isProductionEnv,
+  DatabaseUnavailableError,
+} = require("../services/database");
 const { logDiagnosticEvent } = require("../services/observability");
 
 function checkForAuthenticationCookie(cookieName) {
@@ -20,31 +26,120 @@ function checkForAuthenticationCookie(cookieName) {
       return next();
     }
 
-    let resolvedUser = null;
-    let sawDbError = null;
-    let failureReason = "invalid_token";
+    // Step 1: Validate JWT signature and expiration BEFORE touching the database
+    const validCandidates = [];
+    let jwtFailureReason = "invalid_token";
 
     for (const tokenCookieValue of candidates) {
-      let userPayload;
       try {
-        userPayload = validateToken(tokenCookieValue);
+        const userPayload = validateToken(tokenCookieValue);
+        validCandidates.push(userPayload);
       } catch (err) {
-        failureReason =
+        jwtFailureReason =
           err && err.name === "TokenExpiredError"
             ? "expired_token"
             : "invalid_token";
-        continue;
       }
+    }
 
+    if (validCandidates.length === 0) {
+      req.authDiagnostic = jwtFailureReason;
+      clearAuthCookies(res, req, cookieName);
+      logDiagnosticEvent("warn", "auth_cookie_cleared", req, {
+        authResult: jwtFailureReason,
+        stage: "jwt_validation",
+      });
+      return next();
+    }
+
+    // Step 2: Explicitly ensure MongoDB is connected before user lookup (reuses cached connection)
+    let dbStatus;
+    try {
+      dbStatus = await ensureDatabaseConnection();
+      if (!req.dbDiag || (dbStatus && dbStatus.attempted)) {
+        req.dbDiag = {
+          attempted: Boolean(dbStatus && dbStatus.attempted),
+          reused: Boolean(dbStatus && dbStatus.reused),
+          outcome: dbStatus && dbStatus.outcome ? dbStatus.outcome : "unknown",
+        };
+      }
+    } catch (err) {
+      req.authDiagnostic = "db_unavailable";
+      req.dbDiag = {
+        attempted: true,
+        reused: false,
+        outcome: "failed",
+      };
+      logDiagnosticEvent("warn", "auth_db_unavailable", req, {
+        status: 503,
+        authResult: "db_unavailable",
+        stage: "db_connect",
+        errorCategory: err && (err.code || err.name) ? err.code || err.name : "DB_UNAVAILABLE",
+      });
+      return next(
+        isDatabaseUnavailableError(err)
+          ? err
+          : new DatabaseUnavailableError(
+              "Database service is temporarily unavailable. Please try again shortly.",
+              { code: "DB_UNAVAILABLE", status: 503, cause: err }
+            )
+      );
+    }
+
+    if (isProductionEnv() && !isDatabaseConnected()) {
+      req.authDiagnostic = "db_unavailable";
+      logDiagnosticEvent("warn", "auth_db_unavailable", req, {
+        status: 503,
+        authResult: "db_unavailable",
+        stage: "db_ready_check",
+        errorCategory: "DB_DISCONNECTED",
+      });
+      return next(
+        new DatabaseUnavailableError(
+          "Database service is temporarily unavailable. Please try again shortly.",
+          { code: "DB_DISCONNECTED", status: 503 }
+        )
+      );
+    }
+
+    // Step 3: Verify user existence and tokenVersion against the database
+    let resolvedUser = null;
+    let sawDbError = null;
+    let failureReason = "user_missing";
+
+    for (const userPayload of validCandidates) {
       try {
+        if (dbStatus && dbStatus.mode === "mongodb" && !isDatabaseConnected()) {
+          sawDbError = new DatabaseUnavailableError(
+            "Database service is temporarily unavailable. Please try again shortly.",
+            { code: "DB_DISCONNECTED", status: 503 }
+          );
+          break;
+        }
+
         const dbUser = await User.findById(
           userPayload._id,
           "fullName penName preferredAuthorIdentity email profileImageURL role bio tokenVersion createdAt"
         );
+
+        // Guard against a mid-flight disconnect right as the query completed
+        if (
+          !dbUser &&
+          ((dbStatus && dbStatus.mode === "mongodb") || isProductionEnv()) &&
+          !isDatabaseConnected()
+        ) {
+          sawDbError = new DatabaseUnavailableError(
+            "Database service is temporarily unavailable. Please try again shortly.",
+            { code: "DB_DISCONNECTED", status: 503 }
+          );
+          break;
+        }
+
         if (!dbUser) {
           failureReason = "user_missing";
           continue;
         }
+
         const plain =
           typeof dbUser.toObject === "function"
             ? dbUser.toObject()
@@ -84,9 +179,11 @@ function checkForAuthenticationCookie(cookieName) {
           sawDbError = err;
           break;
         }
-        req.authDiagnostic = "db_error";
+        // Never clear a valid cookie on an unexpected DB/lookup error
+        req.authDiagnostic = "db_lookup_error";
         logDiagnosticEvent("error", "auth_lookup_error", req, {
-          authResult: "db_error",
+          status: 500,
+          authResult: "db_lookup_error",
           stage: "user_lookup",
           errorCategory: err && err.name ? err.name : "Error",
         });
@@ -97,6 +194,7 @@ function checkForAuthenticationCookie(cookieName) {
     if (sawDbError) {
       req.authDiagnostic = "db_unavailable";
       logDiagnosticEvent("warn", "auth_db_unavailable", req, {
+        status: 503,
         authResult: "db_unavailable",
         stage: "user_lookup",
         errorCategory: sawDbError.code || sawDbError.name || "DB_UNAVAILABLE",
@@ -108,6 +206,7 @@ function checkForAuthenticationCookie(cookieName) {
       req.user = resolvedUser;
       req.authDiagnostic = "authenticated";
     } else {
+      // Only clear cookies after a confirmed successful database lookup
       req.authDiagnostic = failureReason;
       clearAuthCookies(res, req, cookieName);
       logDiagnosticEvent("warn", "auth_cookie_cleared", req, {
@@ -123,6 +222,12 @@ function checkForAuthenticationCookie(cookieName) {
 function requireAuthentication(req, res, next) {
   if (req.user) {
     return next();
+  }
+
+  if (req.authDiagnostic === "db_unavailable") {
+    return res.status(503).json({
+      error: "Database service is temporarily unavailable. Please try again shortly.",
+    });
   }
 
   const nextPath = sanitizeRelativeNextUrl(req.originalUrl, "/explore");
@@ -145,6 +250,11 @@ function requireAuthentication(req, res, next) {
 }
 
 function requireAdmin(req, res, next) {
+  if (req.authDiagnostic === "db_unavailable") {
+    return res.status(503).json({
+      error: "Database service is temporarily unavailable. Please try again shortly.",
+    });
+  }
   if (!req.user) {
     logDiagnosticEvent("warn", "admin_auth_rejected", req, {
       status: 401,

@@ -742,3 +742,160 @@ test("Production fail-closed: missing MONGO_URL returns 503 (never falls back to
   });
   assert.match(output, /STATUS:503/);
 });
+
+test("Production disconnected DB NEVER falls back to memoryStore or logs user_missing or clears valid cookie (Tests B, C, G)", async () => {
+  const jar = makeCookieJar();
+  const signup = await apiFetch("/api/auth/signup", {
+    method: "POST",
+    jar,
+    body: {
+      fullName: "Reconnect Tester",
+      email: "reconnect-tester@example.com",
+      password: "PasswordR123!",
+    },
+  });
+  assert.equal(signup.status, 201);
+  const userId = signup.data.user._id;
+
+  // Test B: Simulate production mode with readyState === 0 (disconnected) when User.findById runs
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevVercel = process.env.VERCEL;
+  const origWarn = console.warn;
+  const capturedWarns = [];
+  console.warn = (...args) => capturedWarns.push(args.join(" "));
+  try {
+    process.env.NODE_ENV = "production";
+    process.env.VERCEL = "1";
+
+    // Direct model guard test: isDbConnected() MUST throw 503 DatabaseUnavailableError in prod
+    await assert.rejects(
+      () => User.findById(userId),
+      (err) => err && err.isDatabaseUnavailable === true && err.status === 503
+    );
+
+    // Full HTTP POST /api/posts test with valid JWT cookie while DB is disconnected in production
+    const postForm = new FormData();
+    postForm.append("title", "Should Not Sign Out");
+    postForm.append("body", "Testing disconnected DB behavior.");
+    postForm.append("theme", "reflections");
+    postForm.append("status", "published");
+
+    const disconnectedRes = await apiFetch("/api/posts", {
+      method: "POST",
+      jar,
+      body: postForm,
+    });
+    assert.equal(disconnectedRes.status, 503);
+    const clearedCookie = disconnectedRes.setCookies.some((c) =>
+      c.toLowerCase().includes("max-age=0") ||
+      c.toLowerCase().includes("expires=thu, 01 jan 1970")
+    );
+    assert.equal(clearedCookie, false, "Valid cookie MUST NOT be cleared on DB outage");
+    const logs = capturedWarns.join("\n");
+    assert.match(logs, /db_unavailable/);
+    assert.equal(
+      logs.includes('"authResult":"user_missing"'),
+      false,
+      "Disconnected DB MUST NEVER be logged as user_missing"
+    );
+  } finally {
+    process.env.NODE_ENV = prevNodeEnv;
+    if (prevVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = prevVercel;
+    console.warn = origWarn;
+  }
+
+  // Test C: Once DB recovers, the exact same untouched cookie still authenticates cleanly
+  const recoveredMe = await apiFetch("/api/auth/me", { jar });
+  assert.equal(recoveredMe.status, 200);
+  assert.equal(recoveredMe.data.user._id, userId);
+
+  // Test G: Concurrent requests during reconnect share ONE mongoose.connect attempt
+  const mongoose = require("mongoose");
+  const { ensureDatabaseConnection } = require("../services/database");
+  const prevMongoUrl = process.env.MONGO_URL;
+  const origConnect = mongoose.connect;
+  const connObj = mongoose.connection;
+  const origReadyStateDesc = Object.getOwnPropertyDescriptor(connObj, "readyState");
+  let simulatedReadyState = 0;
+  let connectCallCount = 0;
+  try {
+    process.env.MONGO_URL = "mongodb://127.0.0.1:27017/ep_concurrent_test";
+    Object.defineProperty(connObj, "readyState", {
+      configurable: true,
+      get: () => simulatedReadyState,
+    });
+    mongoose.connect = () => {
+      connectCallCount += 1;
+      simulatedReadyState = 2;
+      return new Promise((resolve) => {
+        setTimeout(() => {
+          simulatedReadyState = 1;
+          resolve({ connection: connObj });
+        }, 40);
+      });
+    };
+    globalThis.__epMongooseCache.conn = null;
+    globalThis.__epMongooseCache.promise = null;
+
+    const results = await Promise.all([
+      ensureDatabaseConnection(),
+      ensureDatabaseConnection(),
+      ensureDatabaseConnection(),
+    ]);
+    assert.equal(connectCallCount, 1, "Concurrent requests must share one connect attempt");
+    assert.ok(results.every((r) => r.mode === "mongodb" && r.readyState === 1));
+    assert.equal(results.filter((r) => r.attempted).length, 1);
+    assert.equal(results.filter((r) => r.reused).length, 2);
+  } finally {
+    mongoose.connect = origConnect;
+    if (origReadyStateDesc) {
+      Object.defineProperty(connObj, "readyState", origReadyStateDesc);
+    } else {
+      delete connObj.readyState;
+    }
+    globalThis.__epMongooseCache.conn = null;
+    globalThis.__epMongooseCache.promise = null;
+    if (prevMongoUrl === undefined) delete process.env.MONGO_URL;
+    else process.env.MONGO_URL = prevMongoUrl;
+  }
+});
+
+test("Deleted user with valid JWT returns 401, clears cookie, and reports user_missing (Test E)", async () => {
+  const jar = makeCookieJar();
+  const signup = await apiFetch("/api/auth/signup", {
+    method: "POST",
+    jar,
+    body: {
+      fullName: "Temporary User",
+      email: "deleted-user@example.com",
+      password: "PasswordD123!",
+    },
+  });
+  assert.equal(signup.status, 201);
+  const deletedId = signup.data.user._id;
+
+  // Remove the user from the isolated test store
+  const { memoryStore } = require("../services/memoryStore");
+  const idx = memoryStore.users.findIndex((u) => String(u._id) === String(deletedId));
+  assert.notEqual(idx, -1);
+  memoryStore.users.splice(idx, 1);
+
+  const origWarn = console.warn;
+  const capturedWarns = [];
+  console.warn = (...args) => capturedWarns.push(args.join(" "));
+  try {
+    const res = await apiFetch("/api/me/writings", { jar });
+    assert.equal(res.status, 401);
+    const cleared = res.setCookies.some(
+      (c) =>
+        c.toLowerCase().includes("max-age=0") ||
+        c.toLowerCase().includes("expires=thu, 01 jan 1970")
+    );
+    assert.equal(cleared, true, "Cookie must be cleared when user is genuinely missing");
+    assert.match(capturedWarns.join("\n"), /"authResult":"user_missing"/);
+  } finally {
+    console.warn = origWarn;
+  }
+});
+

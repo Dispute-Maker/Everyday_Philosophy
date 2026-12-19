@@ -99,7 +99,9 @@ async function request<T>(
       (payload && typeof payload.error === "string" && payload.error) ||
       (response.status === 413
         ? "This upload is too large. Please choose an image under 4 MB."
-        : `Request failed (${response.status})`);
+        : response.status === 503
+          ? "The database is temporarily unavailable. Please try again in a moment."
+          : `Request failed (${response.status})`);
     throw new ApiError(message, response.status, payload?.redirectTo);
   }
 

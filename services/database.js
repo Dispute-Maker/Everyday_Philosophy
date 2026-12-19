@@ -92,7 +92,9 @@ function buildAtlasConnectOptions(isLocal) {
     serverSelectionTimeoutMS: isLocal ? 2000 : 10000,
     connectTimeoutMS: isLocal ? 2000 : 10000,
     socketTimeoutMS: 20000,
-    maxPoolSize: 10,
+    heartbeatFrequencyMS: isLocal ? 10000 : 10000,
+    maxIdleTimeMS: isLocal ? 30000 : 60000,
+    maxPoolSize: isLocal ? 5 : 5,
     minPoolSize: 0,
   };
   if (
@@ -145,6 +147,22 @@ function formatSafeDbErrorMessage(err) {
   return "Database service is temporarily unavailable. Please try again shortly.";
 }
 
+const TRANSIENT_MONGO_CODES = new Set([
+  6, // HostUnreachable
+  7, // HostNotFound
+  18, // AuthenticationFailed
+  89, // NetworkTimeout
+  91, // ShutdownInProgress
+  189, // PrimarySteppedDown
+  8000, // AtlasError (auth/cluster access)
+  9001, // SocketException
+  10107, // NotWritablePrimary
+  11600, // InterruptedAtShutdown
+  11602, // InterruptedDueToReplStateChange
+  13435, // NotPrimaryNoSecondaryOk
+  13436, // NotPrimaryOrSecondary
+]);
+
 function isDatabaseUnavailableError(err) {
   if (!err) return false;
   if (err.isDatabaseUnavailable === true || err.name === "DatabaseUnavailableError") {
@@ -152,7 +170,9 @@ function isDatabaseUnavailableError(err) {
   }
   const name = typeof err.name === "string" ? err.name : "";
   const message = typeof err.message === "string" ? err.message : "";
+  const code = typeof err.code === "number" ? err.code : -1;
   return (
+    TRANSIENT_MONGO_CODES.has(code) ||
     name === "MongooseError" ||
     name === "MongooseServerSelectionError" ||
     name === "MongoNetworkError" ||
@@ -162,7 +182,10 @@ function isDatabaseUnavailableError(err) {
     name === "MongoExpiredSessionError" ||
     message.includes("buffering timed out") ||
     message.includes("Client must be connected") ||
-    message.includes("Topology is closed")
+    message.includes("Topology is closed") ||
+    message.includes("Connection is closed") ||
+    message.includes("authentication failed") ||
+    message.includes("bad auth")
   );
 }
 
@@ -174,13 +197,16 @@ function attachConnectionListeners() {
     if (!cache.hasEstablishedDbConnection) return;
     console.warn(
       "[MongoDB Atlas] Runtime connection issue:",
-      err && err.message ? err.message : "Unknown issue"
+      err && err.name ? err.name : "ConnectionError"
     );
   });
 
   mongoose.connection.on("disconnected", () => {
     cache.conn = null;
-    cache.promise = null;
+    // Only clear cache.promise if no fresh connection attempt is currently in flight
+    if (mongoose.connection.readyState !== 2) {
+      cache.promise = null;
+    }
     if (cache.hasEstablishedDbConnection) {
       console.warn("[MongoDB Atlas] Disconnected from cluster.");
     }
@@ -233,12 +259,47 @@ function isDatabaseConnected() {
   return mongoose.connection.readyState === 1;
 }
 
+function formatSafeErrorCategory(err) {
+  const raw = err && typeof err.message === "string" ? err.message.toLowerCase() : "";
+  if (
+    raw.includes("authentication failed") ||
+    raw.includes("bad auth") ||
+    (err && (err.code === 18 || err.code === 8000))
+  ) {
+    return "DB_AUTH_FAILED";
+  }
+  if (raw.includes("timed out") || raw.includes("etimedout")) {
+    return "DB_TIMEOUT";
+  }
+  if (raw.includes("enotfound") || raw.includes("querysrv")) {
+    return "DB_DNS_ERROR";
+  }
+  return "DB_CONNECTION_FAILED";
+}
+
+function waitForDisconnectComplete(timeoutMs = 1500) {
+  if (mongoose.connection.readyState !== 3) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      mongoose.connection.removeListener("disconnected", onDone);
+      resolve();
+    }, timeoutMs);
+    function onDone() {
+      clearTimeout(timer);
+      resolve();
+    }
+    mongoose.connection.once("disconnected", onDone);
+  });
+}
+
 /**
  * Ensures MongoDB Atlas is connected before handling database-backed requests.
  * Reuses the active connection across warm Vercel serverless invocations.
  * Never falls back to in-memory storage when NODE_ENV === "production".
  */
-async function ensureDatabaseConnection({ waitForSeed = false } = {}) {
+async function ensureDatabaseConnection({ waitForSeed = false, _retried = false } = {}) {
   attachConnectionListeners();
 
   if (mongoose.connection.readyState === 1) {
@@ -246,6 +307,10 @@ async function ensureDatabaseConnection({ waitForSeed = false } = {}) {
     return {
       mode: "mongodb",
       connection: mongoose.connection,
+      readyState: 1,
+      attempted: false,
+      reused: true,
+      outcome: "reused",
     };
   }
 
@@ -268,43 +333,103 @@ async function ensureDatabaseConnection({ waitForSeed = false } = {}) {
     if (process.env.SKIP_EDITORIAL_SEED !== "true" && !cache.seeded) {
       await ensureBootstrapSeed({ awaitResult: true });
     }
-    return { mode: "memory", connection: null };
+    return {
+      mode: "memory",
+      connection: null,
+      readyState: mongoose.connection.readyState,
+      attempted: false,
+      reused: false,
+      outcome: "memory",
+    };
   }
 
+  const wasPreviouslyConnected = Boolean(cache.hasEstablishedDbConnection);
+  let attempted = false;
+
   if (!cache.promise) {
-    cache.promise = mongoose
+    attempted = true;
+    if (mongoose.connection.readyState === 3) {
+      await waitForDisconnectComplete();
+      if (mongoose.connection.readyState === 1) {
+        cache.conn = mongoose.connection;
+        return {
+          mode: "mongodb",
+          connection: mongoose.connection,
+          readyState: 1,
+          attempted: false,
+          reused: true,
+          outcome: "reused",
+        };
+      }
+    }
+
+    const connectAttempt = mongoose
       .connect(mongoConfig.uri, buildAtlasConnectOptions(mongoConfig.isLocal))
       .then((mongooseInstance) => {
         cache.hasEstablishedDbConnection = true;
         cache.conn = mongooseInstance.connection;
         const dbName = mongooseInstance.connection.name || "default";
         const label = mongoConfig.isLocal ? "MongoDB (local)" : "MongoDB Atlas";
+        const action = wasPreviouslyConnected ? "Reconnected" : "Connected";
         console.log(
-          `${label} Connected via ${mongoConfig.name} (db: ${dbName})`
+          `${label} ${action} via ${mongoConfig.name} (db: ${dbName})`
         );
         return mongooseInstance.connection;
       })
       .catch(async (err) => {
-        cache.conn = null;
-        cache.promise = null;
-        await mongoose.disconnect().catch(() => {});
+        if (cache.promise === connectAttempt) {
+          cache.conn = null;
+          cache.promise = null;
+          // Only clean up when this attempt owns the cache and the socket is not healthy
+          if (mongoose.connection.readyState === 2) {
+            await mongoose.disconnect().catch(() => {});
+          }
+        }
         throw err;
       });
+
+    cache.promise = connectAttempt;
   }
 
   try {
     const connection = await cache.promise;
-    return { mode: "mongodb", connection };
+    // Guard against stale resolved promises whose connection closed mid-flight
+    if (!connection || mongoose.connection.readyState !== 1) {
+      cache.conn = null;
+      cache.promise = null;
+      if (!_retried) {
+        return ensureDatabaseConnection({ waitForSeed, _retried: true });
+      }
+      throw new DatabaseUnavailableError(
+        "Database service is temporarily unavailable. Please try again shortly.",
+        { code: "DB_DISCONNECTED", status: 503 }
+      );
+    }
+    return {
+      mode: "mongodb",
+      connection,
+      readyState: mongoose.connection.readyState,
+      attempted,
+      reused: !attempted,
+      outcome: attempted
+        ? wasPreviouslyConnected
+          ? "reconnected"
+          : "connected"
+        : "reused_inflight",
+    };
   } catch (err) {
+    if (err && err.isDatabaseUnavailable) {
+      throw err;
+    }
     cache.conn = null;
     cache.promise = null;
     if (isProduction) {
+      const errorCode = formatSafeErrorCategory(err);
       console.error(
-        "[MongoDB Atlas] Connection failed in production:",
-        err && err.message ? err.message : err
+        `[MongoDB Atlas] Connection failed in production (${errorCode}).`
       );
       throw new DatabaseUnavailableError(formatSafeDbErrorMessage(err), {
-        code: "DB_CONNECTION_FAILED",
+        code: errorCode,
         status: 503,
         cause: err,
       });
@@ -318,14 +443,21 @@ async function ensureDatabaseConnection({ waitForSeed = false } = {}) {
         );
       } else {
         console.log(
-          `[Everyday Philosophy] Could not reach MongoDB Atlas via ${mongoConfig.name} (${err && err.message ? err.message : err}) — using local file-backed fallback.`
+          `[Everyday Philosophy] Could not reach MongoDB Atlas via ${mongoConfig.name} — using local file-backed fallback.`
         );
       }
     }
     if (process.env.SKIP_EDITORIAL_SEED !== "true" && !cache.seeded) {
       await ensureBootstrapSeed({ awaitResult: true });
     }
-    return { mode: "memory", connection: null };
+    return {
+      mode: "memory",
+      connection: null,
+      readyState: mongoose.connection.readyState,
+      attempted,
+      reused: false,
+      outcome: "memory",
+    };
   }
 }
 

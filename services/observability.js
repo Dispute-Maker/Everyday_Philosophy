@@ -67,6 +67,7 @@ function sanitizeEndpoint(req) {
  */
 function logDiagnosticEvent(level, event, req, fields = {}) {
   const cookieMeta = getCookieDiagnosticMeta(req);
+  const dbDiag = (req && req.dbDiag) || {};
   const entry = {
     ts: new Date().toISOString(),
     level,
@@ -76,8 +77,25 @@ function logDiagnosticEvent(level, event, req, fields = {}) {
     endpoint: sanitizeEndpoint(req),
     cookiePresent: cookieMeta.cookiePresent,
     cookieCount: cookieMeta.cookieCount,
+    dbReadyState: mongoose.connection.readyState,
     dbState: getDbStateLabel(),
   };
+
+  if (typeof fields.dbConnectionAttempted === "boolean") {
+    entry.dbConnectionAttempted = fields.dbConnectionAttempted;
+  } else if (typeof dbDiag.attempted === "boolean") {
+    entry.dbConnectionAttempted = dbDiag.attempted;
+  }
+  if (typeof fields.dbConnectionReused === "boolean") {
+    entry.dbConnectionReused = fields.dbConnectionReused;
+  } else if (typeof dbDiag.reused === "boolean") {
+    entry.dbConnectionReused = dbDiag.reused;
+  }
+  if (typeof fields.dbConnectionOutcome === "string") {
+    entry.dbConnectionOutcome = fields.dbConnectionOutcome;
+  } else if (typeof dbDiag.outcome === "string") {
+    entry.dbConnectionOutcome = dbDiag.outcome;
+  }
 
   if (Number.isFinite(fields.status)) entry.status = fields.status;
   if (typeof fields.authResult === "string") entry.authResult = fields.authResult;
