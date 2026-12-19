@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -26,18 +27,32 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<AuthUser | null>(null);
+  const [user, setUserState] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const authVersionRef = useRef<number>(0);
+
+  const setUser = useCallback((nextUser: AuthUser | null) => {
+    authVersionRef.current += 1;
+    setUserState(nextUser);
+  }, []);
 
   const refreshUser = useCallback(async () => {
+    const requestVersion = authVersionRef.current;
     try {
       const data = await api.getMe();
+      if (authVersionRef.current !== requestVersion) {
+        return null;
+      }
       const nextUser = data?.user || null;
-      setUser(nextUser);
+      setUserState(nextUser);
       return nextUser;
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        setUser(null);
+      if (
+        authVersionRef.current === requestVersion &&
+        err instanceof ApiError &&
+        err.status === 401
+      ) {
+        setUserState(null);
         return null;
       }
       // Do not clear an existing authenticated session on transient network/5xx errors
@@ -49,7 +64,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
-      setUser(null);
+      authVersionRef.current += 1;
+      setUserState(null);
     });
     void refreshUser();
     return () => {
@@ -59,14 +75,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signin = useCallback(async (email: string, password: string) => {
     const data = await api.signin({ email, password });
-    setUser(data.user || null);
-    return data.user || null;
+    authVersionRef.current += 1;
+    const nextUser = data.user || null;
+    setUserState(nextUser);
+    setLoading(false);
+    return nextUser;
   }, []);
 
   const signup = useCallback(
     async (fullName: string, email: string, password: string) => {
       const data = await api.signup({ fullName, email, password });
-      setUser(data.user);
+      authVersionRef.current += 1;
+      setUserState(data.user);
+      setLoading(false);
       return data.user;
     },
     []
@@ -76,7 +97,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await api.logout();
     } finally {
-      setUser(null);
+      authVersionRef.current += 1;
+      setUserState(null);
     }
   }, []);
 

@@ -32,9 +32,7 @@ function shouldNotifyUnauthorized(url: string): boolean {
   if (
     url.startsWith("/api/auth/signin") ||
     url.startsWith("/api/auth/signup") ||
-    url.startsWith("/api/auth/logout") ||
-    url.startsWith("/api/auth/forgot-password") ||
-    url.startsWith("/api/auth/reset-password")
+    url.startsWith("/api/auth/logout")
   ) {
     return false;
   }
@@ -124,32 +122,6 @@ export const api = {
     return request<{ ok: boolean }>("/api/auth/logout", {
       method: "POST",
     });
-  },
-
-  requestPasswordReset(email: string) {
-    return request<{ ok: boolean; message: string }>(
-      "/api/auth/forgot-password",
-      {
-        method: "POST",
-        body: JSON.stringify({ email }),
-      }
-    );
-  },
-
-  validatePasswordResetToken(token: string) {
-    return request<{ valid: boolean }>(
-      `/api/auth/reset-password/validate?token=${encodeURIComponent(token)}`
-    );
-  },
-
-  resetPassword(token: string, newPassword: string) {
-    return request<{ ok: boolean; message: string }>(
-      "/api/auth/reset-password",
-      {
-        method: "POST",
-        body: JSON.stringify({ token, newPassword }),
-      }
-    );
   },
 
   getPosts(params: {

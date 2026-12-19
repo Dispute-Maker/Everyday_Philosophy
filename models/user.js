@@ -1,6 +1,5 @@
 const mongoose = require("mongoose");
 const {
-  createHash,
   createHmac,
   randomBytes,
   scryptSync,
@@ -218,10 +217,6 @@ userSchema.static("matchPasswordAndGenerateToken", async function (email, passwo
 });
 
 const MongooseUser = model("user", userSchema);
-
-function hashResetToken(rawToken) {
-  return createHash("sha256").update(String(rawToken || "")).digest("hex");
-}
 
 function stripSensitiveFields(doc) {
   if (!doc) return null;
@@ -548,165 +543,6 @@ const User = {
     }
 
     return { ok: true, user: stripSensitiveFields(user) };
-  },
-
-  async createPasswordResetToken(email, ttlMs = 30 * 60 * 1000) {
-    const normalizedEmail = normalizeEmail(email);
-    if (!normalizedEmail) return null;
-
-    const rawToken = randomBytes(32).toString("hex");
-    const tokenHash = hashResetToken(rawToken);
-    const expiresAt = new Date(Date.now() + ttlMs);
-
-    if (isDbConnected()) {
-      const updated = await MongooseUser.findOneAndUpdate(
-        { email: normalizedEmail, isEditorialAccount: { $ne: true } },
-        {
-          $set: {
-            resetPasswordTokenHash: tokenHash,
-            resetPasswordExpiresAt: expiresAt,
-          },
-        },
-        {
-          returnDocument: "after",
-          select: "_id fullName email",
-        }
-      ).lean();
-      if (!updated) return null;
-      return {
-        user: {
-          _id: String(updated._id),
-          fullName: updated.fullName,
-          email: updated.email,
-        },
-        token: rawToken,
-        expiresAt,
-      };
-    }
-
-    const found = memoryStore.users.find(
-      (u) => normalizeEmail(u.email) === normalizedEmail && !u.isEditorialAccount
-    );
-    if (!found) return null;
-    found.resetPasswordTokenHash = tokenHash;
-    found.resetPasswordExpiresAt = expiresAt;
-    found.updatedAt = new Date();
-    persistMemoryStore();
-    return {
-      user: {
-        _id: String(found._id),
-        fullName: found.fullName,
-        email: found.email,
-      },
-      token: rawToken,
-      expiresAt,
-    };
-  },
-
-  async verifyPasswordResetToken(rawToken) {
-    if (typeof rawToken !== "string" || rawToken.trim().length < 32) {
-      return false;
-    }
-    const tokenHash = hashResetToken(rawToken.trim());
-    const now = new Date();
-
-    if (isDbConnected()) {
-      const doc = await MongooseUser.findOne(
-        {
-          resetPasswordTokenHash: tokenHash,
-          resetPasswordExpiresAt: { $gt: now },
-          isEditorialAccount: { $ne: true },
-        },
-        "_id resetPasswordTokenHash"
-      ).lean();
-      if (!doc || typeof doc.resetPasswordTokenHash !== "string") return false;
-      return safeHexEqual(doc.resetPasswordTokenHash, tokenHash);
-    }
-
-    const found = memoryStore.users.find(
-      (u) =>
-        !u.isEditorialAccount &&
-        typeof u.resetPasswordTokenHash === "string" &&
-        u.resetPasswordExpiresAt &&
-        new Date(u.resetPasswordExpiresAt) > now &&
-        safeHexEqual(u.resetPasswordTokenHash, tokenHash)
-    );
-    return Boolean(found);
-  },
-
-  async consumePasswordResetToken(rawToken, newPassword) {
-    if (
-      typeof rawToken !== "string" ||
-      rawToken.trim().length < 32 ||
-      typeof newPassword !== "string" ||
-      !newPassword
-    ) {
-      return { ok: false, error: "Invalid or expired reset link." };
-    }
-
-    const tokenHash = hashResetToken(rawToken.trim());
-    const now = new Date();
-    const { salt, hash } = hashPasswordScrypt(newPassword);
-
-    if (isDbConnected()) {
-      const updated = await MongooseUser.findOneAndUpdate(
-        {
-          resetPasswordTokenHash: tokenHash,
-          resetPasswordExpiresAt: { $gt: now },
-          isEditorialAccount: { $ne: true },
-        },
-        {
-          $set: {
-            salt,
-            password: hash,
-            resetPasswordTokenHash: null,
-            resetPasswordExpiresAt: null,
-          },
-          $inc: { tokenVersion: 1 },
-        },
-        {
-          returnDocument: "after",
-          select: "_id email fullName tokenVersion",
-        }
-      ).lean();
-
-      if (!updated) {
-        return {
-          ok: false,
-          error:
-            "This password reset link is invalid or has expired. Please request a new one.",
-        };
-      }
-      return { ok: true, userId: String(updated._id) };
-    }
-
-    const found = memoryStore.users.find(
-      (u) =>
-        !u.isEditorialAccount &&
-        typeof u.resetPasswordTokenHash === "string" &&
-        u.resetPasswordExpiresAt &&
-        new Date(u.resetPasswordExpiresAt) > now &&
-        safeHexEqual(u.resetPasswordTokenHash, tokenHash)
-    );
-    if (!found) {
-      return {
-        ok: false,
-        error:
-          "This password reset link is invalid or has expired. Please request a new one.",
-      };
-    }
-
-    found.salt = salt;
-    found.password = hash;
-    found.tokenVersion =
-      (typeof found.tokenVersion === "number" && Number.isFinite(found.tokenVersion)
-        ? found.tokenVersion
-        : 0) + 1;
-    found.resetPasswordTokenHash = null;
-    found.resetPasswordExpiresAt = null;
-    found.updatedAt = new Date();
-    persistMemoryStore();
-    return { ok: true, userId: String(found._id) };
   },
 
   async findIdsByNameRegex(regex) {

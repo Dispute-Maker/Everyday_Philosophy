@@ -5,8 +5,8 @@ const Blog = require("../models/blog");
 const { requireAuthentication } = require("../middleware/authentication");
 const {
   createTokenForUser,
-  getAuthCookieOptions,
-  getClearCookieOptions,
+  setAuthCookie,
+  clearAuthCookies,
 } = require("../services/authentication");
 const {
   decorateStories,
@@ -191,9 +191,8 @@ router.post("/signin", authRateLimiter, async (req, res) => {
 
   try {
     const token = await User.matchPasswordAndGenerateToken(email, password);
-    return res
-      .cookie("token", token, getAuthCookieOptions(req))
-      .redirect(nextUrl);
+    setAuthCookie(res, req, token);
+    return res.redirect(nextUrl);
   } catch {
     return res.status(401).render("signin", {
       user: null,
@@ -207,7 +206,8 @@ router.post("/signin", authRateLimiter, async (req, res) => {
 });
 
 router.get("/logout", (req, res) => {
-  res.clearCookie("token", getClearCookieOptions(req)).redirect("/");
+  clearAuthCookies(res, req);
+  return res.redirect("/");
 });
 
 router.get("/dashboard", requireAuthentication, async (req, res, next) => {
@@ -430,7 +430,7 @@ router.post(
       }
 
       const refreshedToken = createTokenForUser(updatedUser);
-      res.cookie("token", refreshedToken, getAuthCookieOptions(req));
+      setAuthCookie(res, req, refreshedToken);
 
       return res.redirect("/user/profile/edit?saved=1");
     } catch (err) {

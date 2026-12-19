@@ -207,7 +207,11 @@ function sanitizeMediaUrl(rawUrl, fallback = "") {
 function getRequestHost(req) {
   const raw = req && req.headers ? req.headers["x-forwarded-host"] || req.headers.host : "";
   if (typeof raw !== "string") return "";
-  return raw.split(",")[0].trim();
+  return raw
+    .split(",")[0]
+    .trim()
+    .toLowerCase()
+    .replace(/:(443|80)$/, "");
 }
 
 function isSameOriginMutation(req) {
@@ -220,7 +224,8 @@ function isSameOriginMutation(req) {
     if (!host || origin === "null") return false;
     try {
       const parsedOrigin = new URL(origin);
-      return parsedOrigin.host === host;
+      const originHost = parsedOrigin.host.toLowerCase().replace(/:(443|80)$/, "");
+      return originHost === host;
     } catch {
       return false;
     }
@@ -230,7 +235,8 @@ function isSameOriginMutation(req) {
     if (!host) return false;
     try {
       const parsedReferer = new URL(referer);
-      return parsedReferer.host === host;
+      const refererHost = parsedReferer.host.toLowerCase().replace(/:(443|80)$/, "");
+      return refererHost === host;
     } catch {
       return false;
     }

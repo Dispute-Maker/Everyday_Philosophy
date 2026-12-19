@@ -125,6 +125,32 @@ function extractTokenCandidates(req, cookieName = "token") {
   return candidates;
 }
 
+function getRequestHost(req) {
+  const raw =
+    req && req.headers ? req.headers["x-forwarded-host"] || req.headers.host : "";
+  if (typeof raw !== "string") return "";
+  return raw.split(",")[0].trim().toLowerCase();
+}
+
+function isCrossSiteEmbedRequest(req) {
+  if (process.env.COOKIE_SAME_SITE === "none") {
+    return true;
+  }
+  const hostname = getRequestHost(req).split(":")[0];
+  if (hostname.endsWith(".run.app")) {
+    return true;
+  }
+  const fetchDest =
+    req && req.headers && typeof req.headers["sec-fetch-dest"] === "string"
+      ? req.headers["sec-fetch-dest"].toLowerCase()
+      : "";
+  const fetchSite =
+    req && req.headers && typeof req.headers["sec-fetch-site"] === "string"
+      ? req.headers["sec-fetch-site"].toLowerCase()
+      : "";
+  return fetchDest === "iframe" || fetchSite === "cross-site";
+}
+
 function getAuthCookieOptions(req) {
   const isProduction = isStrictProduction();
   const isHttps =
@@ -132,11 +158,20 @@ function getAuthCookieOptions(req) {
     Boolean(req && (req.secure || req.headers["x-forwarded-proto"] === "https"));
 
   if (isHttps) {
+    if (isCrossSiteEmbedRequest(req)) {
+      return {
+        httpOnly: true,
+        secure: true,
+        sameSite: "none",
+        partitioned: true,
+        path: "/",
+        maxAge: TOKEN_MAX_AGE_MS,
+      };
+    }
     return {
       httpOnly: true,
       secure: true,
-      sameSite: "none",
-      partitioned: true,
+      sameSite: "lax",
       path: "/",
       maxAge: TOKEN_MAX_AGE_MS,
     };
@@ -156,11 +191,48 @@ function getClearCookieOptions(req) {
   return opts;
 }
 
+function setAuthCookie(res, req, token, cookieName = "token") {
+  const primary = getAuthCookieOptions(req);
+  if (primary.secure) {
+    // Expire opposite legacy cookie variant BEFORE setting the new cookie so
+    // stale Partitioned/SameSite=None cookies from earlier deploys never shadow it.
+    if (primary.partitioned) {
+      res.clearCookie(cookieName, {
+        httpOnly: true,
+        secure: true,
+        sameSite: "lax",
+        path: "/",
+      });
+    } else {
+      res.clearCookie(cookieName, {
+        httpOnly: true,
+        secure: true,
+        sameSite: "none",
+        partitioned: true,
+        path: "/",
+      });
+      res.clearCookie(cookieName, {
+        httpOnly: true,
+        secure: true,
+        sameSite: "none",
+        path: "/",
+      });
+    }
+  }
+  res.cookie(cookieName, token, primary);
+}
+
 function clearAuthCookies(res, req, cookieName = "token") {
   const primary = getClearCookieOptions(req);
   res.clearCookie(cookieName, primary);
-  if (primary.partitioned) {
-    // Also expire any legacy unpartitioned or SameSite=Lax cookie left from older deploys
+  if (primary.secure) {
+    res.clearCookie(cookieName, {
+      httpOnly: true,
+      secure: true,
+      sameSite: "none",
+      partitioned: true,
+      path: "/",
+    });
     res.clearCookie(cookieName, {
       httpOnly: true,
       secure: true,
@@ -173,6 +245,12 @@ function clearAuthCookies(res, req, cookieName = "token") {
       sameSite: "lax",
       path: "/",
     });
+  } else {
+    res.clearCookie(cookieName, {
+      httpOnly: true,
+      sameSite: "lax",
+      path: "/",
+    });
   }
 }
 
@@ -182,6 +260,7 @@ module.exports = {
   extractTokenCandidates,
   getAuthCookieOptions,
   getClearCookieOptions,
+  setAuthCookie,
   clearAuthCookies,
   resolveJwtSecret,
 };

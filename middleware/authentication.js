@@ -22,8 +22,14 @@ function checkForAuthenticationCookie(cookieName) {
     let sawDbError = null;
 
     for (const tokenCookieValue of candidates) {
+      let userPayload;
       try {
-        const userPayload = validateToken(tokenCookieValue);
+        userPayload = validateToken(tokenCookieValue);
+      } catch {
+        continue;
+      }
+
+      try {
         const dbUser = await User.findById(
           userPayload._id,
           "fullName penName preferredAuthorIdentity email profileImageURL role bio tokenVersion createdAt"
@@ -69,6 +75,7 @@ function checkForAuthenticationCookie(cookieName) {
           sawDbError = err;
           break;
         }
+        return next(err);
       }
     }
 
