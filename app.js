@@ -200,8 +200,8 @@ function createApp() {
 
   // Serve favicon directly to avoid slow 404 requests from browsers
   app.get("/favicon.ico", (req, res) => {
-    const iconPath = path.resolve("./public/favicon.svg");
-    res.setHeader("Content-Type", "image/svg+xml");
+    const iconPath = path.resolve("./public/favicon.ico");
+    res.setHeader("Content-Type", "image/x-icon");
     res.setHeader("Cache-Control", "public, max-age=86400");
     return res.sendFile(iconPath, (err) => {
       if (err && !res.headersSent) {

@@ -17,11 +17,7 @@
       "destination": "/api/index.js"
     },
     {
-      "source": "/favicon.ico",
-      "destination": "/favicon.svg"
-    },
-    {
-      "source": "/((?!api/|uploads/|assets/|images/|css/|js/|favicon\\.ico).*)",
+      "source": "/((?!api/|uploads/|assets/|images/|css/|js/|favicon\\.ico|favicon\\.svg|favicon-32x32\\.png|apple-touch-icon\\.png).*)",
       "destination": "/index.html"
     }
   ]

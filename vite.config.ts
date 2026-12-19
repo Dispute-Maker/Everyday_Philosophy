@@ -8,10 +8,25 @@ function copyStaticImagesPlugin() {
     name: "copy-public-images",
     apply: "build" as const,
     closeBundle() {
-      const srcDir = path.resolve(process.cwd(), "public", "images");
-      const destDir = path.resolve(process.cwd(), "dist", "images");
-      if (!fs.existsSync(srcDir)) return;
-      fs.cpSync(srcDir, destDir, { recursive: true, force: true });
+      const publicDir = path.resolve(process.cwd(), "public");
+      const distDir = path.resolve(process.cwd(), "dist");
+      const srcDir = path.join(publicDir, "images");
+      const destDir = path.join(distDir, "images");
+      if (fs.existsSync(srcDir)) {
+        fs.cpSync(srcDir, destDir, { recursive: true, force: true });
+      }
+      const rootAssets = [
+        "favicon.svg",
+        "favicon.ico",
+        "favicon-32x32.png",
+        "apple-touch-icon.png",
+      ];
+      for (const asset of rootAssets) {
+        const srcAsset = path.join(publicDir, asset);
+        if (fs.existsSync(srcAsset)) {
+          fs.cpSync(srcAsset, path.join(distDir, asset), { force: true });
+        }
+      }
     },
   };
 }
