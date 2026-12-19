@@ -62,16 +62,58 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const verifySessionRef = useRef<Promise<void> | null>(null);
+
+  const verifySessionAfterUnauthorized = useCallback(() => {
+    if (verifySessionRef.current) {
+      return;
+    }
+    const requestVersion = authVersionRef.current;
+    const task = api
+      .getMe()
+      .then((data) => {
+        if (authVersionRef.current !== requestVersion) {
+          return;
+        }
+        const nextUser = data?.user || null;
+        if (!nextUser) {
+          authVersionRef.current += 1;
+          setUserState(null);
+        } else {
+          setUserState(nextUser);
+        }
+      })
+      .catch((err) => {
+        if (
+          authVersionRef.current === requestVersion &&
+          err instanceof ApiError &&
+          err.status === 401
+        ) {
+          authVersionRef.current += 1;
+          setUserState(null);
+        }
+        // Never clear the authenticated session on transient 403/404/408/413/429/500/503 or network errors
+      })
+      .finally(() => {
+        if (verifySessionRef.current === task) {
+          verifySessionRef.current = null;
+        }
+      });
+
+    verifySessionRef.current = task;
+  }, []);
+
   useEffect(() => {
-    setUnauthorizedHandler(() => {
-      authVersionRef.current += 1;
-      setUserState(null);
+    setUnauthorizedHandler((info) => {
+      if (info.status === 401) {
+        verifySessionAfterUnauthorized();
+      }
     });
     void refreshUser();
     return () => {
       setUnauthorizedHandler(null);
     };
-  }, [refreshUser]);
+  }, [refreshUser, verifySessionAfterUnauthorized]);
 
   const signin = useCallback(async (email: string, password: string) => {
     const data = await api.signin({ email, password });

@@ -406,19 +406,35 @@ router.post(
       const previousProfileImageURL = plainCurrentUser.profileImageURL;
       const updates = { fullName, bio };
 
-      if (req.file) {
-        updates.profileImageURL =
-          (await persistUploadedImage(req.file, req.user._id)) ||
-          "/images/default.png";
-      } else if (req.body.removeProfileImage === "1") {
-        updates.profileImageURL = "/images/default.png";
-      }
+      let savedMediaUrl = "";
+      let updatedUser = null;
+      try {
+        if (req.file) {
+          savedMediaUrl =
+            (await persistUploadedImage(req.file, req.user._id)) || "";
+          if (!savedMediaUrl) {
+            throw new Error("Unable to persist profile image.");
+          }
+          updates.profileImageURL = savedMediaUrl;
+        } else if (req.body.removeProfileImage === "1") {
+          updates.profileImageURL = "/images/default.png";
+        }
 
-      const updatedUser = await User.findByIdAndUpdate(req.user._id, updates);
+        updatedUser = await User.findByIdAndUpdate(req.user._id, updates);
 
-      if (!updatedUser) {
+        if (!updatedUser) {
+          cleanupUploadedFile(req.file);
+          if (savedMediaUrl) {
+            await cleanupUploadedUrl(savedMediaUrl);
+          }
+          return res.status(404).send("User not found");
+        }
+      } catch (err) {
         cleanupUploadedFile(req.file);
-        return res.status(404).send("User not found");
+        if (savedMediaUrl) {
+          await cleanupUploadedUrl(savedMediaUrl);
+        }
+        return next(err);
       }
 
       if (
@@ -426,7 +442,7 @@ router.post(
         previousProfileImageURL &&
         previousProfileImageURL !== updates.profileImageURL
       ) {
-        cleanupUploadedUrl(previousProfileImageURL);
+        cleanupUploadedUrl(previousProfileImageURL).catch(() => {});
       }
 
       const refreshedToken = createTokenForUser(updatedUser);

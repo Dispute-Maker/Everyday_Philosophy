@@ -50,6 +50,7 @@ const {
   isDatabaseUnavailableError,
   isProductionEnv,
 } = require("../services/database");
+const { logDiagnosticEvent } = require("../services/observability");
 
 const handleCoverImageUpload = createImageUploadMiddleware(
   "coverImage",
@@ -328,6 +329,11 @@ router.post("/auth/signin", authRateLimiter, async (req, res, next) => {
     const payload = validateToken(token);
     const dbUser = await User.findById(payload._id);
     if (!dbUser) {
+      logDiagnosticEvent("warn", "signin_rejected", req, {
+        status: 401,
+        authResult: "user_missing",
+        stage: "signin",
+      });
       return res.status(401).json({ error: "Incorrect email or password." });
     }
     setAuthCookie(res, req, token);
@@ -338,6 +344,11 @@ router.post("/auth/signin", authRateLimiter, async (req, res, next) => {
     if (isDatabaseUnavailableError(err)) {
       return next(err);
     }
+    logDiagnosticEvent("warn", "signin_rejected", req, {
+      status: 401,
+      authResult: "invalid_credentials",
+      stage: "signin",
+    });
     return res.status(401).json({
       error: "Incorrect email or password.",
     });
@@ -792,43 +803,66 @@ router.post(
         canonicalTheme || resolveCanonicalTheme("reflections", { strict: false });
 
       let coverImageURL = "";
-      if (req.file) {
-        coverImageURL =
-          (await persistUploadedImage(req.file, req.user._id)) || "";
+      let savedCoverUrl = "";
+      try {
+        if (req.file) {
+          coverImageURL =
+            (await persistUploadedImage(req.file, req.user._id)) || "";
+          savedCoverUrl = coverImageURL;
+        }
+
+        const requestedIdentity =
+          req.body.authorIdentity === "pen" &&
+          typeof req.user.penName === "string" &&
+          req.user.penName.trim()
+            ? "pen"
+            : req.body.authorIdentity === "real"
+              ? "real"
+              : req.user.preferredAuthorIdentity === "pen" &&
+                  typeof req.user.penName === "string" &&
+                  req.user.penName.trim()
+                ? "pen"
+                : "real";
+
+        const created = await Blog.create({
+          title,
+          body: rawBody,
+          topic: finalTheme.label,
+          topicSlug: finalTheme.slug,
+          tags,
+          status: rawStatus,
+          authorIdentity: requestedIdentity,
+          createdBy: req.user._id,
+          coverImageURL,
+          coverImageAlt: coverImageURL ? rawCoverAlt : "",
+        });
+
+        const populated = await Blog.findById(created._id)
+          .populate("createdBy", AUTHOR_POPULATE_FIELDS)
+          .lean();
+        const [decorated] = await enrichStories([populated], req.user._id);
+
+        return res.status(201).json({ post: decorated });
+      } catch (err) {
+        cleanupUploadedFile(req.file);
+        const rollbackOk = savedCoverUrl
+          ? await cleanupUploadedUrl(savedCoverUrl)
+          : undefined;
+        if (req.file || savedCoverUrl) {
+          logDiagnosticEvent("error", "post_create_upload_failed", req, {
+            status: 500,
+            stage: savedCoverUrl ? "db_create" : "media_persist",
+            errorCategory: err && err.name ? err.name : "Error",
+            uploadBytes: req.file ? req.file.size : undefined,
+            uploadMime:
+              req.file && (req.file.detectedMime || req.file.mimetype)
+                ? req.file.detectedMime || req.file.mimetype
+                : undefined,
+            rollbackOk,
+          });
+        }
+        return next(err);
       }
-
-      const requestedIdentity =
-        req.body.authorIdentity === "pen" &&
-        typeof req.user.penName === "string" &&
-        req.user.penName.trim()
-          ? "pen"
-          : req.body.authorIdentity === "real"
-            ? "real"
-            : req.user.preferredAuthorIdentity === "pen" &&
-                typeof req.user.penName === "string" &&
-                req.user.penName.trim()
-              ? "pen"
-              : "real";
-
-      const created = await Blog.create({
-        title,
-        body: rawBody,
-        topic: finalTheme.label,
-        topicSlug: finalTheme.slug,
-        tags,
-        status: rawStatus,
-        authorIdentity: requestedIdentity,
-        createdBy: req.user._id,
-        coverImageURL,
-        coverImageAlt: coverImageURL ? rawCoverAlt : "",
-      });
-
-      const populated = await Blog.findById(created._id)
-        .populate("createdBy", AUTHOR_POPULATE_FIELDS)
-        .lean();
-      const [decorated] = await enrichStories([populated], req.user._id);
-
-      return res.status(201).json({ post: decorated });
     } catch (err) {
       cleanupUploadedFile(req.file);
       return next(err);
@@ -843,7 +877,17 @@ async function handleUpdatePost(req, res, next) {
       return res.status(429).json({ error: req.rateLimitExceeded.message });
     }
     if (req.uploadError) {
+      logDiagnosticEvent("warn", "post_upload_validation_failed", req, {
+        status: 400,
+        stage: "upload_validation",
+        errorCategory: "INVALID_UPLOAD",
+      });
       return res.status(400).json({ error: req.uploadError });
+    }
+
+    if (!isValidResourceId(req.params.id)) {
+      cleanupUploadedFile(req.file);
+      return res.status(400).json({ error: "Invalid writing ID." });
     }
 
     const existingBlog = await Blog.findById(req.params.id);
@@ -973,18 +1017,44 @@ async function handleUpdatePost(req, res, next) {
         .slice(0, MAX_ALT_LENGTH);
     }
 
-    if (req.file) {
-      updates.coverImageURL =
-        (await persistUploadedImage(req.file, req.user._id)) || "";
-    } else if (removeCoverImage) {
-      updates.coverImageURL = "";
-      updates.coverImageAlt = "";
-    }
+    let savedCoverUrl = "";
+    try {
+      if (req.file) {
+        updates.coverImageURL =
+          (await persistUploadedImage(req.file, req.user._id)) || "";
+        savedCoverUrl = updates.coverImageURL;
+      } else if (removeCoverImage) {
+        updates.coverImageURL = "";
+        updates.coverImageAlt = "";
+      }
 
-    const updated = await Blog.updateById(req.params.id, updates);
-    if (!updated) {
+      const updated = await Blog.updateById(req.params.id, updates);
+      if (!updated) {
+        cleanupUploadedFile(req.file);
+        if (savedCoverUrl) {
+          await cleanupUploadedUrl(savedCoverUrl);
+        }
+        return res.status(404).json({ error: "Writing not found." });
+      }
+    } catch (err) {
       cleanupUploadedFile(req.file);
-      return res.status(404).json({ error: "Writing not found." });
+      const rollbackOk = savedCoverUrl
+        ? await cleanupUploadedUrl(savedCoverUrl)
+        : undefined;
+      if (req.file || savedCoverUrl) {
+        logDiagnosticEvent("error", "post_update_upload_failed", req, {
+          status: 500,
+          stage: savedCoverUrl ? "db_update" : "media_persist",
+          errorCategory: err && err.name ? err.name : "Error",
+          uploadBytes: req.file ? req.file.size : undefined,
+          uploadMime:
+            req.file && (req.file.detectedMime || req.file.mimetype)
+              ? req.file.detectedMime || req.file.mimetype
+              : undefined,
+          rollbackOk,
+        });
+      }
+      return next(err);
     }
 
     if (
@@ -992,7 +1062,7 @@ async function handleUpdatePost(req, res, next) {
       previousCoverURL &&
       previousCoverURL !== updates.coverImageURL
     ) {
-      cleanupUploadedUrl(previousCoverURL);
+      cleanupUploadedUrl(previousCoverURL).catch(() => {});
     }
 
     const populated = await Blog.findById(req.params.id)
@@ -1450,6 +1520,11 @@ router.patch(
         return res.status(429).json({ error: req.rateLimitExceeded.message });
       }
       if (req.uploadError) {
+        logDiagnosticEvent("warn", "profile_upload_validation_failed", req, {
+          status: 400,
+          stage: "upload_validation",
+          errorCategory: "INVALID_UPLOAD",
+        });
         return res.status(400).json({ error: req.uploadError });
       }
 
@@ -1516,18 +1591,51 @@ router.patch(
         req.body.removeProfileImage === "1" ||
         req.body.removeProfileImage === true;
 
-      if (req.file) {
-        updates.profileImageURL =
-          (await persistUploadedImage(req.file, req.user._id)) ||
-          "/images/default.png";
-      } else if (removeProfileImage) {
-        updates.profileImageURL = "/images/default.png";
-      }
+      let savedMediaUrl = "";
+      let updatedUser = null;
+      try {
+        if (req.file) {
+          savedMediaUrl =
+            (await persistUploadedImage(req.file, req.user._id)) || "";
+          if (!savedMediaUrl) {
+            throw new Error("Unable to persist profile image.");
+          }
+          updates.profileImageURL = savedMediaUrl;
+        } else if (removeProfileImage) {
+          updates.profileImageURL = "/images/default.png";
+        }
 
-      const updatedUser = await User.findByIdAndUpdate(req.user._id, updates);
-      if (!updatedUser) {
+        updatedUser = await User.findByIdAndUpdate(req.user._id, updates);
+        if (!updatedUser) {
+          cleanupUploadedFile(req.file);
+          const rollbackOk = savedMediaUrl
+            ? await cleanupUploadedUrl(savedMediaUrl)
+            : undefined;
+          logDiagnosticEvent("warn", "profile_update_user_missing", req, {
+            status: 404,
+            stage: "db_update",
+            errorCategory: "USER_NOT_FOUND",
+            rollbackOk,
+          });
+          return res.status(404).json({ error: "User not found." });
+        }
+      } catch (err) {
         cleanupUploadedFile(req.file);
-        return res.status(404).json({ error: "User not found." });
+        const rollbackOk = savedMediaUrl
+          ? await cleanupUploadedUrl(savedMediaUrl)
+          : undefined;
+        logDiagnosticEvent("error", "profile_update_failed", req, {
+          status: 500,
+          stage: savedMediaUrl ? "db_update" : req.file ? "media_persist" : "db_update",
+          errorCategory: err && err.name ? err.name : "Error",
+          uploadBytes: req.file ? req.file.size : undefined,
+          uploadMime:
+            req.file && (req.file.detectedMime || req.file.mimetype)
+              ? req.file.detectedMime || req.file.mimetype
+              : undefined,
+          rollbackOk,
+        });
+        return next(err);
       }
 
       if (
@@ -1535,7 +1643,7 @@ router.patch(
         previousProfileImageURL &&
         previousProfileImageURL !== updates.profileImageURL
       ) {
-        cleanupUploadedUrl(previousProfileImageURL);
+        cleanupUploadedUrl(previousProfileImageURL).catch(() => {});
       }
 
       const refreshedToken = createTokenForUser(updatedUser);
@@ -1736,6 +1844,9 @@ router.post(
       if (!targetType || !targetId) {
         return res.status(400).json({ error: "Report target is required." });
       }
+      if (!isValidResourceId(targetId)) {
+        return res.status(400).json({ error: "Invalid report target ID." });
+      }
       if (!Report.REASONS.includes(reason)) {
         return res.status(400).json({ error: "Please select a valid reason." });
       }
@@ -1866,6 +1977,9 @@ router.patch(
   requireAdmin,
   async (req, res, next) => {
     try {
+      if (!isValidResourceId(req.params.id)) {
+        return res.status(400).json({ error: "Invalid report ID." });
+      }
       const existing = await Report.findById(req.params.id);
       if (!existing) {
         return res.status(404).json({ error: "Report not found." });

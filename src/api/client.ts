@@ -21,15 +21,20 @@ export class ApiError extends Error {
 
 const REQUEST_TIMEOUT_MS = 25000;
 
-let unauthorizedHandler: ((url: string) => void) | null = null;
+export type UnauthorizedInfo = { url: string; status: number };
 
-export function setUnauthorizedHandler(handler: ((url: string) => void) | null) {
+let unauthorizedHandler: ((info: UnauthorizedInfo) => void) | null = null;
+
+export function setUnauthorizedHandler(
+  handler: ((info: UnauthorizedInfo) => void) | null
+) {
   unauthorizedHandler = handler;
 }
 
 function shouldNotifyUnauthorized(url: string): boolean {
   if (!url) return false;
   if (
+    url.startsWith("/api/auth/me") ||
     url.startsWith("/api/auth/signin") ||
     url.startsWith("/api/auth/signup") ||
     url.startsWith("/api/auth/logout")
@@ -88,11 +93,13 @@ async function request<T>(
 
   if (!response.ok) {
     if (response.status === 401 && shouldNotifyUnauthorized(url)) {
-      unauthorizedHandler?.(url);
+      unauthorizedHandler?.({ url, status: response.status });
     }
     const message =
       (payload && typeof payload.error === "string" && payload.error) ||
-      `Request failed (${response.status})`;
+      (response.status === 413
+        ? "This upload is too large. Please choose an image under 4 MB."
+        : `Request failed (${response.status})`);
     throw new ApiError(message, response.status, payload?.redirectTo);
   }
 

@@ -9,23 +9,30 @@ const {
 } = require("../services/storyHelpers");
 const User = require("../models/user");
 const { isDatabaseUnavailableError } = require("../services/database");
+const { logDiagnosticEvent } = require("../services/observability");
 
 function checkForAuthenticationCookie(cookieName) {
   return async (req, res, next) => {
     const candidates = extractTokenCandidates(req, cookieName);
 
     if (candidates.length === 0) {
+      req.authDiagnostic = "no_cookie";
       return next();
     }
 
     let resolvedUser = null;
     let sawDbError = null;
+    let failureReason = "invalid_token";
 
     for (const tokenCookieValue of candidates) {
       let userPayload;
       try {
         userPayload = validateToken(tokenCookieValue);
-      } catch {
+      } catch (err) {
+        failureReason =
+          err && err.name === "TokenExpiredError"
+            ? "expired_token"
+            : "invalid_token";
         continue;
       }
 
@@ -35,6 +42,7 @@ function checkForAuthenticationCookie(cookieName) {
           "fullName penName preferredAuthorIdentity email profileImageURL role bio tokenVersion createdAt"
         );
         if (!dbUser) {
+          failureReason = "user_missing";
           continue;
         }
         const plain =
@@ -53,6 +61,7 @@ function checkForAuthenticationCookie(cookieName) {
             : 0;
 
         if (payloadTokenVersion !== dbTokenVersion) {
+          failureReason = "token_version_mismatch";
           continue;
         }
 
@@ -75,18 +84,36 @@ function checkForAuthenticationCookie(cookieName) {
           sawDbError = err;
           break;
         }
+        req.authDiagnostic = "db_error";
+        logDiagnosticEvent("error", "auth_lookup_error", req, {
+          authResult: "db_error",
+          stage: "user_lookup",
+          errorCategory: err && err.name ? err.name : "Error",
+        });
         return next(err);
       }
     }
 
     if (sawDbError) {
+      req.authDiagnostic = "db_unavailable";
+      logDiagnosticEvent("warn", "auth_db_unavailable", req, {
+        authResult: "db_unavailable",
+        stage: "user_lookup",
+        errorCategory: sawDbError.code || sawDbError.name || "DB_UNAVAILABLE",
+      });
       return next(sawDbError);
     }
 
     if (resolvedUser) {
       req.user = resolvedUser;
+      req.authDiagnostic = "authenticated";
     } else {
+      req.authDiagnostic = failureReason;
       clearAuthCookies(res, req, cookieName);
+      logDiagnosticEvent("warn", "auth_cookie_cleared", req, {
+        authResult: failureReason,
+        stage: "cookie_validation",
+      });
     }
 
     return next();
@@ -101,6 +128,12 @@ function requireAuthentication(req, res, next) {
   const nextPath = sanitizeRelativeNextUrl(req.originalUrl, "/explore");
   const redirectTo = `/user/signin?next=${encodeURIComponent(nextPath)}&reason=auth`;
 
+  logDiagnosticEvent("warn", "auth_required_rejected", req, {
+    status: 401,
+    authResult: req.authDiagnostic || "unauthenticated",
+    stage: "require_auth",
+  });
+
   if (expectsJsonResponse(req)) {
     return res.status(401).json({
       error: "Please sign in or create an account to continue.",
@@ -113,9 +146,19 @@ function requireAuthentication(req, res, next) {
 
 function requireAdmin(req, res, next) {
   if (!req.user) {
+    logDiagnosticEvent("warn", "admin_auth_rejected", req, {
+      status: 401,
+      authResult: req.authDiagnostic || "unauthenticated",
+      stage: "require_admin",
+    });
     return res.status(401).json({ error: "Authentication required." });
   }
   if (req.user.role !== "ADMIN") {
+    logDiagnosticEvent("warn", "admin_role_rejected", req, {
+      status: 403,
+      authResult: "insufficient_role",
+      stage: "require_admin",
+    });
     return res.status(403).json({
       error: "Forbidden: Moderator or administrator access is required.",
     });

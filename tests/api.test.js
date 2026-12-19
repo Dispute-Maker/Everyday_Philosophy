@@ -1,0 +1,744 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const http = require("node:http");
+const { spawn } = require("node:child_process");
+
+// Isolated temp storage — NEVER connects to or modifies production MongoDB Atlas.
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "ep-audit-tests-"));
+process.env.EP_DATA_DIR = tempDir;
+delete process.env.MONGO_URL;
+delete process.env.MONGODB_URI;
+delete process.env.MONGO_URI;
+delete process.env.ATLAS_URI;
+delete process.env.DATABASE_URL;
+process.env.NODE_ENV = "test";
+process.env.SKIP_EDITORIAL_SEED = "true";
+process.env.JWT_SECRET =
+  "test-only-ephemeral-signing-secret-min-32-chars-abcdef0123456789";
+
+const app = require("../app");
+const User = require("../models/user");
+const MediaAsset = require("../models/mediaAsset");
+const {
+  getAuthCookieOptions,
+  createTokenForUser,
+} = require("../services/authentication");
+const { resolveMongoConnectionConfig } = require("../services/database");
+const { MAX_UPLOAD_BYTES } = require("../services/uploadSecurity");
+
+// Minimal valid 1x1 PNG (real PNG magic bytes)
+const VALID_PNG_BUFFER = Buffer.from(
+  "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360f8cf0000000300010018dd8db40000000049454e44ae426082",
+  "hex"
+);
+
+// Minimal valid 1x1 GIF89a (real GIF magic bytes)
+const VALID_GIF_BUFFER = Buffer.from(
+  "47494638396101000100800000ffffff00000021f90401000000002c00000000010001000002024401003b",
+  "hex"
+);
+
+let server;
+let baseUrl;
+
+function extractSetCookies(res) {
+  if (typeof res.headers.getSetCookie === "function") {
+    return res.headers.getSetCookie();
+  }
+  const single = res.headers.get("set-cookie");
+  return single ? [single] : [];
+}
+
+function makeCookieJar() {
+  const cookies = new Map();
+  return {
+    capture(res) {
+      const setCookies = extractSetCookies(res);
+      for (const raw of setCookies) {
+        const firstPart = raw.split(";")[0];
+        const eqIdx = firstPart.indexOf("=");
+        if (eqIdx === -1) continue;
+        const name = firstPart.slice(0, eqIdx).trim();
+        const value = firstPart.slice(eqIdx + 1).trim();
+        const lower = raw.toLowerCase();
+        const expired =
+          !value ||
+          lower.includes("max-age=0") ||
+          lower.includes("expires=thu, 01 jan 1970");
+        if (expired) {
+          cookies.delete(name);
+        } else {
+          cookies.set(name, value);
+        }
+      }
+      return setCookies;
+    },
+    header() {
+      return Array.from(cookies.entries())
+        .map(([k, v]) => `${k}=${v}`)
+        .join("; ");
+    },
+    get(name) {
+      return cookies.get(name) || "";
+    },
+    set(name, value) {
+      cookies.set(name, value);
+    },
+  };
+}
+
+async function apiFetch(pathname, { method = "GET", jar, body, headers = {} } = {}) {
+  const reqHeaders = {
+    Accept: "application/json",
+    Origin: baseUrl,
+    ...headers,
+  };
+  if (jar && jar.header()) {
+    reqHeaders.Cookie = jar.header();
+  }
+  let finalBody = body;
+  if (body && !(body instanceof FormData) && typeof body === "object") {
+    reqHeaders["Content-Type"] = "application/json";
+    finalBody = JSON.stringify(body);
+  }
+  const res = await fetch(`${baseUrl}${pathname}`, {
+    method,
+    headers: reqHeaders,
+    body: finalBody,
+  });
+  const setCookies = jar ? jar.capture(res) : extractSetCookies(res);
+  const contentType = res.headers.get("content-type") || "";
+  const data = contentType.includes("application/json")
+    ? await res.json().catch(() => null)
+    : await res.text().catch(() => null);
+  return { res, status: res.status, data, setCookies };
+}
+
+test.before(async () => {
+  server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const addr = server.address();
+  baseUrl = `http://127.0.0.1:${addr.port}`;
+});
+
+test.after(async () => {
+  if (server) {
+    await new Promise((resolve) => server.close(resolve));
+  }
+  try {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  } catch {
+    // ignore temp cleanup failure
+  }
+});
+
+test("Cookie policy: production same-origin stays SameSite=Lax even if COOKIE_SAME_SITE=none", () => {
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevVercelEnv = process.env.VERCEL_ENV;
+  const prevSameSite = process.env.COOKIE_SAME_SITE;
+  try {
+    process.env.NODE_ENV = "production";
+    process.env.VERCEL_ENV = "production";
+    process.env.COOKIE_SAME_SITE = "none";
+
+    const prodReq = {
+      secure: true,
+      headers: {
+        host: "everydayphilosophy.vercel.app",
+        "x-forwarded-proto": "https",
+        "sec-fetch-site": "same-origin",
+        "sec-fetch-dest": "empty",
+      },
+    };
+    const prodOpts = getAuthCookieOptions(prodReq);
+    assert.equal(prodOpts.httpOnly, true);
+    assert.equal(prodOpts.secure, true);
+    assert.equal(prodOpts.sameSite, "lax");
+    assert.equal(Boolean(prodOpts.partitioned), false);
+
+    const previewReq = {
+      secure: true,
+      headers: {
+        host: "ais-dev-example.asia-northeast1.run.app",
+        "x-forwarded-proto": "https",
+        "sec-fetch-site": "cross-site",
+        "sec-fetch-dest": "iframe",
+      },
+    };
+    const previewOpts = getAuthCookieOptions(previewReq);
+    assert.equal(previewOpts.httpOnly, true);
+    assert.equal(previewOpts.secure, true);
+    assert.equal(previewOpts.sameSite, "none");
+    assert.equal(previewOpts.partitioned, true);
+  } finally {
+    process.env.NODE_ENV = prevNodeEnv;
+    if (prevVercelEnv === undefined) delete process.env.VERCEL_ENV;
+    else process.env.VERCEL_ENV = prevVercelEnv;
+    if (prevSameSite === undefined) delete process.env.COOKIE_SAME_SITE;
+    else process.env.COOKIE_SAME_SITE = prevSameSite;
+  }
+});
+
+test("Database config: warns once on conflicting URIs without printing secret values", () => {
+  const prevMongoUrl = process.env.MONGO_URL;
+  const prevMongoDbUri = process.env.MONGODB_URI;
+  const warnings = [];
+  const origWarn = console.warn;
+  console.warn = (...args) => warnings.push(args.join(" "));
+  try {
+    process.env.MONGO_URL = "mongodb://127.0.0.1:27017/ep_primary_secret_token";
+    process.env.MONGODB_URI = "mongodb://127.0.0.1:27017/ep_secondary_secret_token";
+    const resolved = resolveMongoConnectionConfig();
+    assert.ok(resolved);
+    assert.equal(resolved.name, "MONGO_URL");
+    const joined = warnings.join("\n");
+    assert.match(joined, /Multiple conflicting URI environment variables/);
+    assert.equal(joined.includes("ep_primary_secret_token"), false);
+    assert.equal(joined.includes("ep_secondary_secret_token"), false);
+  } finally {
+    console.warn = origWarn;
+    if (prevMongoUrl === undefined) delete process.env.MONGO_URL;
+    else process.env.MONGO_URL = prevMongoUrl;
+    if (prevMongoDbUri === undefined) delete process.env.MONGODB_URI;
+    else process.env.MONGODB_URI = prevMongoDbUri;
+  }
+});
+
+test("Observability & removed forgot-password routes", async () => {
+  const health = await apiFetch("/api/health");
+  assert.equal(health.status, 200);
+  assert.ok(health.res.headers.get("x-request-id"));
+
+  const me = await apiFetch("/api/auth/me");
+  assert.equal(me.status, 200);
+  assert.equal(me.data.user, null);
+  assert.match(me.res.headers.get("cache-control") || "", /no-store/);
+  assert.match(me.res.headers.get("vary") || "", /Cookie/i);
+
+  const forgot = await apiFetch("/api/auth/forgot-password", {
+    method: "POST",
+    body: { email: "nobody@example.com" },
+  });
+  assert.equal(forgot.status, 404);
+
+  const resetValidate = await apiFetch("/api/auth/reset-password/validate?token=abc");
+  assert.equal(resetValidate.status, 404);
+
+  const resetPost = await apiFetch("/api/auth/reset-password", {
+    method: "POST",
+    body: { token: "abc", newPassword: "Password123!" },
+  });
+  assert.equal(resetPost.status, 404);
+});
+
+test("Full end-to-end: auth, mixed-case email, profile uploads, orphan rollback, community, publishing, multi-account", async () => {
+  const jarA = makeCookieJar();
+  const jarB = makeCookieJar();
+
+  // 1. Signup Account A & B
+  const signupA = await apiFetch("/api/auth/signup", {
+    method: "POST",
+    jar: jarA,
+    body: {
+      fullName: "Alice Philosopher",
+      email: "Alice@Example.com",
+      password: "PasswordA123!",
+    },
+  });
+  assert.equal(signupA.status, 201);
+  assert.equal(signupA.data.user.email, "alice@example.com");
+  const userAId = signupA.data.user._id;
+
+  const signupB = await apiFetch("/api/auth/signup", {
+    method: "POST",
+    jar: jarB,
+    body: {
+      fullName: "Bob Thinker",
+      email: "bob@example.com",
+      password: "PasswordB123!",
+    },
+  });
+  assert.equal(signupB.status, 201);
+  const userBId = signupB.data.user._id;
+
+  // Duplicate email rejected
+  const dup = await apiFetch("/api/auth/signup", {
+    method: "POST",
+    body: {
+      fullName: "Alice Clone",
+      email: "ALICE@example.com",
+      password: "PasswordC123!",
+    },
+  });
+  assert.equal(dup.status, 409);
+
+  // 2. Session persistence across concurrent /api/auth/me calls
+  const concurrent = await Promise.all([
+    apiFetch("/api/auth/me", { jar: jarA }),
+    apiFetch("/api/auth/me", { jar: jarA }),
+    apiFetch("/api/me/writings", { jar: jarA }),
+  ]);
+  assert.equal(concurrent[0].data.user._id, userAId);
+  assert.equal(concurrent[1].data.user._id, userAId);
+  assert.equal(concurrent[2].status, 200);
+
+  // 3. Invalid password rejected; mixed-case stored email login works
+  const badLogin = await apiFetch("/api/auth/signin", {
+    method: "POST",
+    body: { email: "alice@example.com", password: "WrongPassword!" },
+  });
+  assert.equal(badLogin.status, 401);
+
+  const mixedCaseLogin = await apiFetch("/api/auth/signin", {
+    method: "POST",
+    jar: jarA,
+    body: { email: "AlIcE@eXaMpLe.CoM", password: "PasswordA123!" },
+  });
+  assert.equal(mixedCaseLogin.status, 200);
+  assert.equal(mixedCaseLogin.data.user._id, userAId);
+
+  // 4. Invalid / tampered JWT rejected cleanly without affecting valid jars
+  const badJar = makeCookieJar();
+  badJar.set("token", "not.a.valid.jwt");
+  const badAuth = await apiFetch("/api/me/writings", { jar: badJar });
+  assert.equal(badAuth.status, 401);
+
+  // 5. Transient DB error during auth lookup MUST NOT clear a valid cookie!
+  const origFindById = User.findById;
+  User.findById = async () => {
+    const err = new Error("MongoNetworkError simulated");
+    err.name = "MongoNetworkError";
+    throw err;
+  };
+  try {
+    const dbDownRes = await apiFetch("/api/auth/me", { jar: jarA });
+    assert.equal(dbDownRes.status, 503);
+    const clearedToken = dbDownRes.setCookies.some((c) =>
+      c.toLowerCase().includes("max-age=0")
+    );
+    assert.equal(clearedToken, false, "Valid cookie must not be wiped on transient DB 503");
+  } finally {
+    User.findById = origFindById;
+  }
+  const stillSignedIn = await apiFetch("/api/auth/me", { jar: jarA });
+  assert.equal(stillSignedIn.data.user._id, userAId);
+
+  // 6. Profile text update & valid PNG upload + retrieve
+  const form1 = new FormData();
+  form1.append("fullName", "Alice Updated");
+  form1.append("bio", "Reflecting on quiet mornings.");
+  form1.append(
+    "profileImage",
+    new Blob([VALID_PNG_BUFFER], { type: "image/png" }),
+    "avatar.png"
+  );
+  const up1 = await apiFetch("/api/me/profile", {
+    method: "PATCH",
+    jar: jarA,
+    body: form1,
+  });
+  assert.equal(up1.status, 200);
+  assert.equal(up1.data.user.fullName, "Alice Updated");
+  assert.equal(up1.data.user.bio, "Reflecting on quiet mornings.");
+  const firstAvatarUrl = up1.data.user.profileImageURL;
+  assert.match(firstAvatarUrl, /^\/uploads\/.+\.png$/);
+
+  const imgFetch = await fetch(`${baseUrl}${firstAvatarUrl}`);
+  assert.equal(imgFetch.status, 200);
+  assert.equal(imgFetch.headers.get("content-type"), "image/png");
+
+  // 7. Invalid upload type rejected (400) — auth and previous avatar preserved!
+  const invalidForm = new FormData();
+  invalidForm.append("fullName", "Alice Updated");
+  invalidForm.append(
+    "profileImage",
+    new Blob([Buffer.from("not an image at all")], { type: "text/plain" }),
+    "evil.txt"
+  );
+  const badUp = await apiFetch("/api/me/profile", {
+    method: "PATCH",
+    jar: jarA,
+    body: invalidForm,
+  });
+  assert.equal(badUp.status, 400);
+  const afterBadUp = await apiFetch("/api/auth/me", { jar: jarA });
+  assert.equal(afterBadUp.data.user._id, userAId);
+  assert.equal(afterBadUp.data.user.profileImageURL, firstAvatarUrl);
+
+  // 8. Oversized image (> 4 MB) rejected (400) — auth and previous avatar preserved!
+  const bigBuf = Buffer.alloc(MAX_UPLOAD_BYTES + 1024, 0);
+  VALID_PNG_BUFFER.copy(bigBuf, 0);
+  const bigForm = new FormData();
+  bigForm.append("fullName", "Alice Updated");
+  bigForm.append(
+    "profileImage",
+    new Blob([bigBuf], { type: "image/png" }),
+    "huge.png"
+  );
+  const bigUp = await apiFetch("/api/me/profile", {
+    method: "PATCH",
+    jar: jarA,
+    body: bigForm,
+  });
+  assert.equal(bigUp.status, 400);
+  assert.match(bigUp.data.error, /4 MB/i);
+  const afterBigUp = await apiFetch("/api/auth/me", { jar: jarA });
+  assert.equal(afterBigUp.data.user.profileImageURL, firstAvatarUrl);
+
+  // 9. Failed User DB update MUST roll back newly persisted MediaAsset (zero orphans!)
+  const origSaveAsset = MediaAsset.saveAsset;
+  const origDeleteByFilename = MediaAsset.deleteByFilename;
+  const origUpdateUser = User.findByIdAndUpdate;
+  let savedFilename = null;
+  let rolledBackFilename = null;
+
+  MediaAsset.saveAsset = async (payload) => {
+    savedFilename = payload.filename;
+    return origSaveAsset.call(MediaAsset, payload);
+  };
+  MediaAsset.deleteByFilename = async (filename) => {
+    rolledBackFilename = filename;
+    return origDeleteByFilename.call(MediaAsset, filename);
+  };
+  User.findByIdAndUpdate = async () => {
+    throw new Error("Simulated user update failure");
+  };
+  try {
+    const rollbackForm = new FormData();
+    rollbackForm.append("fullName", "Alice Broken Save");
+    rollbackForm.append(
+      "profileImage",
+      new Blob([VALID_GIF_BUFFER], { type: "image/gif" }),
+      "anim.gif"
+    );
+    const failedUpdate = await apiFetch("/api/me/profile", {
+      method: "PATCH",
+      jar: jarA,
+      body: rollbackForm,
+    });
+    assert.equal(failedUpdate.status, 500);
+    assert.ok(savedFilename, "Expected MediaAsset.saveAsset to have run");
+    assert.equal(
+      rolledBackFilename,
+      savedFilename,
+      "Newly saved MediaAsset must be rolled back on failed user update"
+    );
+    const orphan = await MediaAsset.findByFilename(savedFilename);
+    assert.equal(orphan, null, "Zero orphan MediaAsset records may remain");
+  } finally {
+    MediaAsset.saveAsset = origSaveAsset;
+    MediaAsset.deleteByFilename = origDeleteByFilename;
+    User.findByIdAndUpdate = origUpdateUser;
+  }
+  const afterRollback = await apiFetch("/api/auth/me", { jar: jarA });
+  assert.equal(afterRollback.data.user.profileImageURL, firstAvatarUrl);
+  assert.equal(afterRollback.data.user.fullName, "Alice Updated");
+
+  // 10. Failed MediaAsset.saveAsset preserves existing photo and auth
+  MediaAsset.saveAsset = async () => {
+    throw new Error("Simulated media storage failure");
+  };
+  try {
+    const mediaFailForm = new FormData();
+    mediaFailForm.append("fullName", "Alice Updated");
+    mediaFailForm.append(
+      "profileImage",
+      new Blob([VALID_GIF_BUFFER], { type: "image/gif" }),
+      "fail.gif"
+    );
+    const mediaFailRes = await apiFetch("/api/me/profile", {
+      method: "PATCH",
+      jar: jarA,
+      body: mediaFailForm,
+    });
+    assert.equal(mediaFailRes.status, 500);
+  } finally {
+    MediaAsset.saveAsset = origSaveAsset;
+  }
+  const afterMediaFail = await apiFetch("/api/auth/me", { jar: jarA });
+  assert.equal(afterMediaFail.data.user.profileImageURL, firstAvatarUrl);
+
+  // 11. Replace photo (previous deleted) and remove photo (back to default)
+  const replaceForm = new FormData();
+  replaceForm.append("fullName", "Alice Updated");
+  replaceForm.append(
+    "profileImage",
+    new Blob([VALID_GIF_BUFFER], { type: "image/gif" }),
+    "new.gif"
+  );
+  const replaced = await apiFetch("/api/me/profile", {
+    method: "PATCH",
+    jar: jarA,
+    body: replaceForm,
+  });
+  assert.equal(replaced.status, 200);
+  const secondAvatarUrl = replaced.data.user.profileImageURL;
+  assert.match(secondAvatarUrl, /^\/uploads\/.+\.gif$/);
+  assert.notEqual(secondAvatarUrl, firstAvatarUrl);
+
+  const removeForm = new FormData();
+  removeForm.append("fullName", "Alice Updated");
+  removeForm.append("removeProfileImage", "1");
+  const removed = await apiFetch("/api/me/profile", {
+    method: "PATCH",
+    jar: jarA,
+    body: removeForm,
+  });
+  assert.equal(removed.status, 200);
+  assert.equal(removed.data.user.profileImageURL, "/images/default.png");
+
+  // 12. Publishing lifecycle: draft -> publish -> edit -> unpublish -> publish -> delete
+  const draftForm = new FormData();
+  draftForm.append("title", "On Morning Patience");
+  draftForm.append("body", "First draft thought.");
+  draftForm.append("theme", "reflections");
+  draftForm.append("status", "draft");
+  const createdDraft = await apiFetch("/api/posts", {
+    method: "POST",
+    jar: jarA,
+    body: draftForm,
+  });
+  assert.equal(createdDraft.status, 201);
+  const postId = createdDraft.data.post._id;
+  assert.equal(createdDraft.data.post.isDraft, true);
+
+  // Account B cannot edit/delete Account A's post
+  const bEdit = await apiFetch(`/api/posts/${postId}`, {
+    method: "PATCH",
+    jar: jarB,
+    body: { title: "Hijack Attempt", body: "Nope", status: "published", theme: "reflections" },
+  });
+  assert.equal(bEdit.status, 403);
+
+  const badIdEdit = await apiFetch("/api/posts/not-a-valid-id", {
+    method: "PATCH",
+    jar: jarA,
+    body: { title: "X" },
+  });
+  assert.equal(badIdEdit.status, 400);
+
+  // Publish
+  const published = await apiFetch(`/api/posts/${postId}/status`, {
+    method: "PATCH",
+    jar: jarA,
+    body: { status: "published" },
+  });
+  assert.equal(published.status, 200);
+  assert.equal(published.data.post.isDraft, false);
+
+  // Edit published essay
+  const editForm = new FormData();
+  editForm.append("title", "On Morning Patience (Revised)");
+  editForm.append("body", "Updated essay body for readers.");
+  editForm.append("theme", "reflections");
+  editForm.append("status", "published");
+  const edited = await apiFetch(`/api/posts/${postId}`, {
+    method: "PATCH",
+    jar: jarA,
+    body: editForm,
+  });
+  assert.equal(edited.status, 200);
+  assert.equal(edited.data.post.title, "On Morning Patience (Revised)");
+
+  // 13. Voting: self-vote blocked, upvote, downvote, switch, remove
+  const selfVote = await apiFetch(`/api/posts/${postId}/vote`, {
+    method: "PUT",
+    jar: jarA,
+    body: { direction: "up" },
+  });
+  assert.equal(selfVote.status, 403);
+
+  const upVote = await apiFetch(`/api/posts/${postId}/vote`, {
+    method: "PUT",
+    jar: jarB,
+    body: { direction: "up" },
+  });
+  assert.equal(upVote.status, 200);
+  assert.equal(upVote.data.upvotes, 1);
+
+  const downVote = await apiFetch(`/api/posts/${postId}/vote`, {
+    method: "PUT",
+    jar: jarB,
+    body: { direction: "down" },
+  });
+  assert.equal(downVote.status, 200);
+  assert.equal(downVote.data.upvotes, 0);
+  assert.equal(downVote.data.downvotes, 1);
+
+  const removeVote = await apiFetch(`/api/posts/${postId}/vote`, {
+    method: "PUT",
+    jar: jarB,
+    body: { direction: "none" },
+  });
+  assert.equal(removeVote.status, 200);
+  assert.equal(removeVote.data.downvotes, 0);
+
+  // 14. Bookmarking: add & remove
+  const bmAdd = await apiFetch(`/api/posts/${postId}/bookmark`, {
+    method: "POST",
+    jar: jarB,
+  });
+  assert.equal(bmAdd.status, 200);
+  assert.equal(bmAdd.data.bookmarked, true);
+
+  const bmList = await apiFetch("/api/me/bookmarks", { jar: jarB });
+  assert.equal(bmList.status, 200);
+  assert.ok(bmList.data.posts.some((p) => p._id === postId));
+
+  const bmRemove = await apiFetch(`/api/posts/${postId}/bookmark`, {
+    method: "DELETE",
+    jar: jarB,
+  });
+  assert.equal(bmRemove.status, 200);
+  assert.equal(bmRemove.data.bookmarked, false);
+
+  // 15. Comments & replies & ownership
+  const commentRes = await apiFetch(`/api/posts/${postId}/comments`, {
+    method: "POST",
+    jar: jarB,
+    body: { content: "Thoughtful essay!" },
+  });
+  assert.equal(commentRes.status, 201);
+  const commentId = commentRes.data.comment._id;
+
+  const replyRes = await apiFetch(`/api/posts/${postId}/comments`, {
+    method: "POST",
+    jar: jarA,
+    body: { content: "Thank you for reading.", parentCommentId: commentId },
+  });
+  assert.equal(replyRes.status, 201);
+
+  // Account A cannot edit Account B's comment
+  const hijackComment = await apiFetch(`/api/comments/${commentId}`, {
+    method: "PATCH",
+    jar: jarA,
+    body: { content: "Hijacked" },
+  });
+  assert.equal(hijackComment.status, 403);
+
+  const editComment = await apiFetch(`/api/comments/${commentId}`, {
+    method: "PATCH",
+    jar: jarB,
+    body: { content: "Very thoughtful essay!" },
+  });
+  assert.equal(editComment.status, 200);
+  assert.equal(editComment.data.comment.content, "Very thoughtful essay!");
+
+  const delComment = await apiFetch(`/api/comments/${commentId}`, {
+    method: "DELETE",
+    jar: jarB,
+  });
+  assert.equal(delComment.status, 200);
+
+  // 16. Public profile privacy: email MUST NOT be leaked
+  const publicProfile = await apiFetch(`/api/users/${userAId}`);
+  assert.equal(publicProfile.status, 200);
+  assert.equal(publicProfile.data.author.email, undefined);
+  assert.equal("email" in publicProfile.data.author, false);
+
+  // 17. Report validation: invalid targetId returns 400
+  const badReport = await apiFetch("/api/reports", {
+    method: "POST",
+    jar: jarB,
+    body: { targetType: "post", targetId: "bad-id", reason: "Spam" },
+  });
+  assert.equal(badReport.status, 400);
+
+  // 18. Token version invalidation after password change
+  const oldToken = createTokenForUser(signupB.data.user);
+  const pwChange = await apiFetch("/api/me/password", {
+    method: "PATCH",
+    jar: jarB,
+    body: {
+      currentPassword: "PasswordB123!",
+      newPassword: "NewPasswordB456!",
+    },
+  });
+  assert.equal(pwChange.status, 200);
+
+  const staleJar = makeCookieJar();
+  staleJar.set("token", oldToken);
+  const staleRes = await apiFetch("/api/me/writings", { jar: staleJar });
+  assert.equal(staleRes.status, 401);
+
+  const freshRes = await apiFetch("/api/me/writings", { jar: jarB });
+  assert.equal(freshRes.status, 200);
+
+  // 19. Unpublish & delete post
+  const unpub = await apiFetch(`/api/posts/${postId}/status`, {
+    method: "PATCH",
+    jar: jarA,
+    body: { status: "draft" },
+  });
+  assert.equal(unpub.status, 200);
+  assert.equal(unpub.data.post.isDraft, true);
+
+  const delPost = await apiFetch(`/api/posts/${postId}`, {
+    method: "DELETE",
+    jar: jarA,
+  });
+  assert.equal(delPost.status, 200);
+
+  // 20. Logout clears session
+  const logoutRes = await apiFetch("/api/auth/logout", {
+    method: "POST",
+    jar: jarA,
+  });
+  assert.equal(logoutRes.status, 200);
+  const afterLogout = await apiFetch("/api/auth/me", { jar: jarA });
+  assert.equal(afterLogout.data.user, null);
+
+  // Confirm userBId is valid & still accessible publicly
+  const pubB = await apiFetch(`/api/users/${userBId}`);
+  assert.equal(pubB.status, 200);
+  assert.equal("email" in pubB.data.author, false);
+});
+
+test("Production fail-closed: missing MONGO_URL returns 503 (never falls back to memory)", async () => {
+  const script = `
+    const http = require("http");
+    const app = require("./app");
+    const srv = http.createServer(app);
+    srv.listen(0, "127.0.0.1", async () => {
+      try {
+        const res = await fetch("http://127.0.0.1:" + srv.address().port + "/api/health");
+        console.log("STATUS:" + res.status);
+      } finally {
+        srv.close();
+      }
+    });
+  `;
+  const output = await new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ["-e", script], {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        NODE_ENV: "production",
+        VERCEL: "1",
+        VERCEL_ENV: "production",
+        MONGO_URL: "",
+        MONGODB_URI: "",
+        MONGO_URI: "",
+        ATLAS_URI: "",
+        DATABASE_URL: "",
+        JWT_SECRET:
+          "prod-test-only-ephemeral-secret-32-chars-minimum-0123456789",
+      },
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (d) => (stdout += d.toString()));
+    child.stderr.on("data", (d) => (stderr += d.toString()));
+    child.on("close", (code) => {
+      if (code !== 0) {
+        reject(new Error(`Exited ${code}: ${stderr}`));
+      } else {
+        resolve(stdout);
+      }
+    });
+  });
+  assert.match(output, /STATUS:503/);
+});

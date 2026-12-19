@@ -133,9 +133,6 @@ function getRequestHost(req) {
 }
 
 function isCrossSiteEmbedRequest(req) {
-  if (process.env.COOKIE_SAME_SITE === "none") {
-    return true;
-  }
   const hostname = getRequestHost(req).split(":")[0];
   if (hostname.endsWith(".run.app")) {
     return true;
@@ -148,7 +145,25 @@ function isCrossSiteEmbedRequest(req) {
     req && req.headers && typeof req.headers["sec-fetch-site"] === "string"
       ? req.headers["sec-fetch-site"].toLowerCase()
       : "";
-  return fetchDest === "iframe" || fetchSite === "cross-site";
+  if (fetchDest === "iframe" || fetchSite === "cross-site") {
+    return true;
+  }
+  // Never let COOKIE_SAME_SITE=none force partitioned cross-site cookies on
+  // normal same-origin production hosts (e.g. everydayphilosophy.vercel.app).
+  if (
+    process.env.COOKIE_SAME_SITE === "none" &&
+    process.env.VERCEL_ENV !== "production" &&
+    !(
+      hostname &&
+      hostname !== "localhost" &&
+      hostname !== "127.0.0.1" &&
+      !hostname.endsWith(".run.app") &&
+      process.env.NODE_ENV === "production"
+    )
+  ) {
+    return true;
+  }
+  return false;
 }
 
 function getAuthCookieOptions(req) {

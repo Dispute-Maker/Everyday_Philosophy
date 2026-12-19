@@ -21,6 +21,10 @@ const {
 } = require("./middleware/authentication");
 const { clearAuthCookies } = require("./services/authentication");
 const { expectsJsonResponse } = require("./services/storyHelpers");
+const {
+  attachRequestId,
+  logDiagnosticEvent,
+} = require("./services/observability");
 
 const PORT = process.env.PORT || 3000;
 const IS_PRODUCTION = isProductionEnv();
@@ -50,8 +54,15 @@ function appErrorHandler(err, req, res, next) {
   }
 
   if (err && err.type === "entity.too.large") {
+    logDiagnosticEvent("warn", "payload_too_large", req, {
+      status: 413,
+      stage: "body_parser",
+      errorCategory: "PAYLOAD_TOO_LARGE",
+    });
     if (expectsJsonResponse(req)) {
-      return res.status(413).json({ error: "Request payload is too large." });
+      return res.status(413).json({
+        error: "Request payload is too large. Please keep uploads under 4 MB.",
+      });
     }
     return res.status(413).send("Request payload is too large.");
   }
@@ -61,19 +72,26 @@ function appErrorHandler(err, req, res, next) {
       err && err.isDatabaseUnavailable && err.message
         ? err.message
         : "Database service is temporarily unavailable. Please try again shortly.";
-    console.warn("[Everyday Philosophy] Database unavailable:", err.message);
+    logDiagnosticEvent("warn", "db_unavailable_response", req, {
+      status: 503,
+      authResult: req.authDiagnostic || "unknown",
+      stage: "request_handler",
+      errorCategory: err.code || err.name || "DB_UNAVAILABLE",
+    });
     if (expectsJsonResponse(req) || req.method !== "GET") {
       return res.status(503).json({ error: safeMessage });
     }
     return res.status(503).send(safeMessage);
   }
 
-  if (IS_PRODUCTION) {
-    console.error(
-      "[Everyday Philosophy] Unhandled error:",
-      err && err.message ? err.message : err
-    );
-  } else {
+  logDiagnosticEvent("error", "unhandled_error", req, {
+    status: 500,
+    authResult: req.authDiagnostic || "unknown",
+    stage: "request_handler",
+    errorCategory: err && err.name ? err.name : "Error",
+  });
+
+  if (!IS_PRODUCTION) {
     console.error(err);
   }
 
@@ -134,6 +152,7 @@ function createApp() {
   const authCookieMiddleware = checkForAuthenticationCookie("token");
 
   // Serve uploaded images from local disk cache first, then fallback to persistent MongoDB MediaAsset
+  app.use("/uploads", attachRequestId);
   app.use(
     "/uploads",
     express.static(path.resolve("./public/uploads"), {
@@ -194,6 +213,7 @@ function createApp() {
   // Primary REST API for React SPA (ensures MongoDB is ready BEFORE cookie lookup or route handlers)
   app.use(
     "/api",
+    attachRequestId,
     (req, res, next) => {
       res.setHeader("Vary", "Cookie");
       if (

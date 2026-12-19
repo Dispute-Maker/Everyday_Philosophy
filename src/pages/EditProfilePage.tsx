@@ -9,14 +9,7 @@ import { Link } from "react-router-dom";
 import { Camera, RotateCcw } from "lucide-react";
 import { api, ApiError } from "../api/client";
 import { useAuth } from "../context/AuthContext";
-
-const MAX_FILE_BYTES = 8 * 1024 * 1024;
-const ALLOWED_TYPES = new Set([
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/gif",
-]);
+import { prepareImageForUpload } from "../utils/imageUpload";
 
 export function EditProfilePage() {
   const { user, setUser } = useAuth();
@@ -49,25 +42,24 @@ export function EditProfilePage() {
     return () => URL.revokeObjectURL(objectUrl);
   }, [file]);
 
-  function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
+  async function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
     setFileError(null);
     const chosen = event.target.files?.[0] || null;
     if (!chosen) {
       setFile(null);
       return;
     }
-    if (!ALLOWED_TYPES.has(chosen.type)) {
-      setFileError("Please select a JPG, PNG, WebP, or GIF image.");
-      event.target.value = "";
-      return;
-    }
-    if (chosen.size > MAX_FILE_BYTES) {
-      setFileError("Profile photo must be 8 MB or smaller.");
+    const prepared = await prepareImageForUpload(chosen, {
+      maxDimension: 1024,
+      label: "Profile photo",
+    });
+    if (prepared.error || !prepared.file) {
+      setFileError(prepared.error || "Please select a valid JPG, PNG, WebP, or GIF image.");
       event.target.value = "";
       return;
     }
     setRemoveImage(false);
-    setFile(chosen);
+    setFile(prepared.file);
   }
 
   function handleResetAvatar() {
@@ -210,7 +202,7 @@ export function EditProfilePage() {
                 )}
               </div>
               <p className="ep-edit-hint">
-                JPG, PNG, WebP, or GIF up to 8 MB.
+                JPG, PNG, WebP, or GIF up to 4 MB. Large photos are optimized automatically.
               </p>
               {fileError && (
                 <p className="studio-field__error" role="alert">

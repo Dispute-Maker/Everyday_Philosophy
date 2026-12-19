@@ -35,14 +35,7 @@ import {
   resolveCanonicalThemeSlug,
   type EditorActiveFormats,
 } from "../utils/editorial";
-
-const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
-const ALLOWED_MIME = new Set([
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/gif",
-]);
+import { prepareImageForUpload } from "../utils/imageUpload";
 
 function formatBytes(bytes: number) {
   if (bytes < 1024 * 1024) {
@@ -184,37 +177,40 @@ export function WritePage() {
     };
   }, [previewObjectUrl]);
 
-  function handleFileSelection(file: File | null) {
+  async function handleFileSelection(file: File | null) {
     setCoverError(null);
     if (!file) return;
 
-    if (!ALLOWED_MIME.has(file.type)) {
-      setCoverError("Please select a valid JPG, PNG, WebP, or GIF image.");
-      return;
-    }
-    if (file.size > MAX_UPLOAD_BYTES) {
-      setCoverError("Cover image must be 8 MB or smaller.");
+    const prepared = await prepareImageForUpload(file, {
+      maxDimension: 1600,
+      label: "Cover image",
+    });
+    if (prepared.error || !prepared.file) {
+      setCoverError(prepared.error || "Please select a valid JPG, PNG, WebP, or GIF image.");
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
       return;
     }
 
     if (previewObjectUrl) {
       URL.revokeObjectURL(previewObjectUrl);
     }
-    setSelectedFile(file);
-    setPreviewObjectUrl(URL.createObjectURL(file));
+    setSelectedFile(prepared.file);
+    setPreviewObjectUrl(URL.createObjectURL(prepared.file));
     setRemoveExistingCover(false);
   }
 
   function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0] || null;
-    handleFileSelection(file);
+    void handleFileSelection(file);
   }
 
   function handleDrop(e: DragEvent<HTMLDivElement>) {
     e.preventDefault();
     setIsDraggingOver(false);
     const file = e.dataTransfer.files?.[0] || null;
-    handleFileSelection(file);
+    void handleFileSelection(file);
   }
 
   function handleRemoveCover() {
@@ -564,7 +560,7 @@ export function WritePage() {
                   onDrop={handleDrop}
                 >
                   <p className="ep-compose-media-drop__label">
-                    Media (optional)
+                    Media (optional &middot; JPG, PNG, WebP, or GIF up to 4 MB)
                   </p>
                   <div className="ep-compose-media-drop__actions">
                     <button

@@ -4,7 +4,7 @@ const crypto = require("crypto");
 const multer = require("multer");
 const MediaAsset = require("../models/mediaAsset");
 
-const MAX_UPLOAD_BYTES = 8 * 1024 * 1024; // 8 MB
+const MAX_UPLOAD_BYTES = 4 * 1024 * 1024; // 4 MB (stays safely under Vercel's 4.5 MB body limit)
 const UPLOADS_DIR = path.resolve("./public/uploads");
 
 const ALLOWED_IMAGE_TYPES = new Map([
@@ -74,24 +74,30 @@ async function persistUploadedImage(file, userId = null) {
   return `/uploads/${filename}`;
 }
 
-function cleanupUploadedUrl(publicUrl) {
+async function cleanupUploadedUrl(publicUrl) {
   if (typeof publicUrl !== "string" || !publicUrl.startsWith("/uploads/")) {
-    return;
+    return false;
   }
   const fileName = path.basename(publicUrl);
-  if (!fileName || fileName === ".gitkeep") return;
-  MediaAsset.deleteByFilename(fileName).catch((err) => {
-    console.warn("[Everyday Philosophy] Unable to delete media asset:", err.message);
-  });
-  const candidatePath = path.resolve(UPLOADS_DIR, fileName);
-  if (!isConfinedToUploadsDir(candidatePath)) return;
+  if (!fileName || fileName === ".gitkeep") return false;
+  let dbDeleted = true;
   try {
-    if (fs.existsSync(candidatePath)) {
-      fs.unlinkSync(candidatePath);
-    }
+    await MediaAsset.deleteByFilename(fileName);
   } catch (err) {
-    console.warn("[Everyday Philosophy] Unable to clean up previous upload:", err.message);
+    dbDeleted = false;
+    console.warn("[Everyday Philosophy] Unable to delete media asset:", err.message);
   }
+  const candidatePath = path.resolve(UPLOADS_DIR, fileName);
+  if (isConfinedToUploadsDir(candidatePath)) {
+    try {
+      if (fs.existsSync(candidatePath)) {
+        fs.unlinkSync(candidatePath);
+      }
+    } catch (err) {
+      console.warn("[Everyday Philosophy] Unable to clean up previous upload:", err.message);
+    }
+  }
+  return dbDeleted;
 }
 
 function detectImageSignature(buffer) {
@@ -232,7 +238,7 @@ function createImageUploadMiddleware(fieldName, label) {
     uploader.single(fieldName)(req, res, function (err) {
       if (err) {
         if (err.code === "LIMIT_FILE_SIZE") {
-          req.uploadError = `${friendlyLabel} must be 8 MB or smaller.`;
+          req.uploadError = `${friendlyLabel} must be 4 MB or smaller.`;
         } else {
           req.uploadError =
             err.message || `Unable to upload ${friendlyLabel.toLowerCase()}.`;

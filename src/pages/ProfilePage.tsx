@@ -33,6 +33,7 @@ import {
   getStoryExcerpt,
   getTopicToneKey,
 } from "../utils/editorial";
+import { prepareImageForUpload } from "../utils/imageUpload";
 
 interface AuthorProfileData {
   _id: string;
@@ -58,14 +59,6 @@ type ProfileTab =
   | "settings";
 
 type SortMode = "newest" | "top";
-
-const MAX_FILE_BYTES = 8 * 1024 * 1024;
-const ALLOWED_TYPES = new Set([
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/gif",
-]);
 
 function formatCompactAge(dateValue?: string | null): string {
   if (!dateValue) return "New";
@@ -302,25 +295,24 @@ export function ProfilePage() {
     }
   }
 
-  function handleAvatarChange(event: ChangeEvent<HTMLInputElement>) {
+  async function handleAvatarChange(event: ChangeEvent<HTMLInputElement>) {
     setAvatarError(null);
     const chosen = event.target.files?.[0] || null;
     if (!chosen) {
       setAvatarFile(null);
       return;
     }
-    if (!ALLOWED_TYPES.has(chosen.type)) {
-      setAvatarError("Please select a JPG, PNG, WebP, or GIF image.");
-      event.target.value = "";
-      return;
-    }
-    if (chosen.size > MAX_FILE_BYTES) {
-      setAvatarError("Profile photo must be 8 MB or smaller.");
+    const prepared = await prepareImageForUpload(chosen, {
+      maxDimension: 1024,
+      label: "Profile photo",
+    });
+    if (prepared.error || !prepared.file) {
+      setAvatarError(prepared.error || "Please select a valid JPG, PNG, WebP, or GIF image.");
       event.target.value = "";
       return;
     }
     setRemoveAvatar(false);
-    setAvatarFile(chosen);
+    setAvatarFile(prepared.file);
   }
 
   function handleResetAvatar() {
@@ -1377,7 +1369,7 @@ export function ProfilePage() {
                         )}
                       </div>
                       <p className="ep-edit-hint">
-                        JPG, PNG, WebP, or GIF up to 8 MB.
+                        JPG, PNG, WebP, or GIF up to 4 MB. Large photos are optimized automatically.
                       </p>
                       {avatarError && (
                         <p className="studio-field__error" role="alert">

@@ -64,13 +64,27 @@ function resolveMongoConnectionConfig() {
   const remoteEntry = candidates.find(
     (entry) => /^mongodb\+srv:\/\//i.test(entry.uri) || !isLocalMongoUri(entry.uri)
   );
-  if (remoteEntry) {
-    return { ...remoteEntry, isLocal: false };
+  const selected = remoteEntry
+    ? { ...remoteEntry, isLocal: false }
+    : candidates.length > 0
+      ? { ...candidates[0], isLocal: true }
+      : null;
+
+  if (selected && candidates.length > 1 && !cache.hasWarnedMultipleMongoUris) {
+    const distinctCount = new Set(candidates.map((c) => c.uri)).size;
+    if (distinctCount > 1) {
+      cache.hasWarnedMultipleMongoUris = true;
+      const otherNames = candidates
+        .filter((c) => c.name !== selected.name)
+        .map((c) => c.name)
+        .join(", ");
+      console.warn(
+        `[MongoDB] Multiple conflicting URI environment variables detected (${otherNames}). Using ${selected.name}.`
+      );
+    }
   }
-  if (candidates.length > 0) {
-    return { ...candidates[0], isLocal: true };
-  }
-  return null;
+
+  return selected;
 }
 
 function buildAtlasConnectOptions(isLocal) {

@@ -189,19 +189,29 @@ router.post(
         });
       }
 
-      const persistedCoverURL = req.file
-        ? (await persistUploadedImage(req.file, req.user._id)) || ""
-        : "";
+      let persistedCoverURL = "";
+      let blog = null;
+      try {
+        persistedCoverURL = req.file
+          ? (await persistUploadedImage(req.file, req.user._id)) || ""
+          : "";
 
-      const blog = await Blog.create({
-        title,
-        body: rawBody,
-        topic,
-        tags,
-        status,
-        createdBy: req.user._id,
-        coverImageURL: persistedCoverURL,
-      });
+        blog = await Blog.create({
+          title,
+          body: rawBody,
+          topic,
+          tags,
+          status,
+          createdBy: req.user._id,
+          coverImageURL: persistedCoverURL,
+        });
+      } catch (err) {
+        cleanupUploadedFile(req.file);
+        if (persistedCoverURL) {
+          await cleanupUploadedUrl(persistedCoverURL);
+        }
+        return next(err);
+      }
 
       if (status === "draft") {
         return res.redirect("/user/dashboard?tab=drafts&saved=draft");
@@ -373,17 +383,31 @@ router.post(
         status,
       };
 
-      if (req.file) {
-        updates.coverImageURL =
-          (await persistUploadedImage(req.file, req.user._id)) || "";
-      } else if (removeCoverImage) {
-        updates.coverImageURL = "";
-      }
+      let savedCoverUrl = "";
+      let updatedBlog = null;
+      try {
+        if (req.file) {
+          updates.coverImageURL =
+            (await persistUploadedImage(req.file, req.user._id)) || "";
+          savedCoverUrl = updates.coverImageURL;
+        } else if (removeCoverImage) {
+          updates.coverImageURL = "";
+        }
 
-      const updatedBlog = await Blog.updateById(req.params.id, updates);
-      if (!updatedBlog) {
+        updatedBlog = await Blog.updateById(req.params.id, updates);
+        if (!updatedBlog) {
+          cleanupUploadedFile(req.file);
+          if (savedCoverUrl) {
+            await cleanupUploadedUrl(savedCoverUrl);
+          }
+          return res.status(404).send("Writing not found");
+        }
+      } catch (err) {
         cleanupUploadedFile(req.file);
-        return res.status(404).send("Writing not found");
+        if (savedCoverUrl) {
+          await cleanupUploadedUrl(savedCoverUrl);
+        }
+        return next(err);
       }
 
       if (
@@ -391,7 +415,7 @@ router.post(
         previousCoverURL &&
         previousCoverURL !== updates.coverImageURL
       ) {
-        cleanupUploadedUrl(previousCoverURL);
+        cleanupUploadedUrl(previousCoverURL).catch(() => {});
       }
 
       if (status === "draft") {
