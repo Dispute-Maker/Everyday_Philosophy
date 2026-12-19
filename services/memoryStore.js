@@ -44,7 +44,12 @@ function hydrateDates(doc) {
   return copy;
 }
 
+function isProduction() {
+  return process.env.NODE_ENV === "production";
+}
+
 function loadStoreFromDisk() {
+  if (isProduction()) return;
   try {
     if (!fs.existsSync(STORE_FILE)) return;
     const raw = fs.readFileSync(STORE_FILE, "utf8");
@@ -83,6 +88,7 @@ function loadStoreFromDisk() {
 }
 
 function persistMemoryStore() {
+  if (isProduction()) return;
   try {
     if (!fs.existsSync(DATA_DIR)) {
       fs.mkdirSync(DATA_DIR, { recursive: true });

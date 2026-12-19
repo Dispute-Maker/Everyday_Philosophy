@@ -7,6 +7,7 @@ const {
   sanitizeRelativeNextUrl,
 } = require("../services/storyHelpers");
 const User = require("../models/user");
+const { isDatabaseUnavailableError } = require("../services/database");
 
 function checkForAuthenticationCookie(cookieName) {
   return async (req, res, next) => {
@@ -40,7 +41,10 @@ function checkForAuthenticationCookie(cookieName) {
       } else {
         req.user = userPayload;
       }
-    } catch {
+    } catch (err) {
+      if (isDatabaseUnavailableError(err)) {
+        return next(err);
+      }
       res.clearCookie(cookieName, getClearCookieOptions(req));
     }
 

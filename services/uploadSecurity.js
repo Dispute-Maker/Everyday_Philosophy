@@ -14,16 +14,17 @@ const ALLOWED_IMAGE_TYPES = new Map([
   ["image/gif", { ext: ".gif", aliases: new Set([".gif"]) }],
 ]);
 
-function ensureUploadsDir() {
-  if (!fs.existsSync(UPLOADS_DIR)) {
-    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-  }
-}
-
 function isConfinedToUploadsDir(filePath) {
   if (typeof filePath !== "string" || !filePath) return false;
   const resolved = path.resolve(filePath);
   return resolved.startsWith(UPLOADS_DIR + path.sep);
+}
+
+function generateUploadFilename(mimeType) {
+  const typeInfo = ALLOWED_IMAGE_TYPES.get(mimeType);
+  const ext = typeInfo ? typeInfo.ext : ".bin";
+  const randomToken = crypto.randomBytes(6).toString("hex");
+  return `${Date.now()}-${randomToken}${ext}`;
 }
 
 function cleanupUploadedFile(file) {
@@ -38,20 +39,39 @@ function cleanupUploadedFile(file) {
 }
 
 async function persistUploadedImage(file, userId = null) {
-  if (!file || typeof file.path !== "string" || !file.filename) return null;
+  if (!file) return null;
+
   const verification = verifyUploadedImageFile(file);
   if (!verification.valid) {
     return null;
   }
-  const buffer = fs.readFileSync(file.path);
+
+  let buffer = null;
+  if (Buffer.isBuffer(file.buffer)) {
+    buffer = file.buffer;
+  } else if (typeof file.path === "string" && isConfinedToUploadsDir(file.path)) {
+    buffer = fs.readFileSync(file.path);
+  }
+
+  if (!buffer || buffer.length === 0) {
+    return null;
+  }
+
+  const filename =
+    typeof file.filename === "string" && file.filename.trim()
+      ? path.basename(file.filename.trim())
+      : generateUploadFilename(verification.detectedMime);
+
   await MediaAsset.saveAsset({
-    filename: file.filename,
+    filename,
     mimeType: verification.detectedMime,
     size: buffer.length,
     data: buffer,
     createdBy: userId,
   });
-  return `/uploads/${file.filename}`;
+
+  cleanupUploadedFile(file);
+  return `/uploads/${filename}`;
 }
 
 function cleanupUploadedUrl(publicUrl) {
@@ -113,7 +133,30 @@ function detectImageSignature(buffer) {
 }
 
 function verifyUploadedImageFile(file) {
-  if (!file || typeof file.path !== "string") {
+  if (!file) {
+    return { valid: false, error: "Invalid image upload." };
+  }
+
+  if (Buffer.isBuffer(file.buffer)) {
+    if (file.buffer.length < 12) {
+      return {
+        valid: false,
+        error: "The uploaded file is not a valid JPG, PNG, WebP, or GIF image.",
+      };
+    }
+
+    const detectedMime = detectImageSignature(file.buffer);
+    if (!detectedMime || !ALLOWED_IMAGE_TYPES.has(detectedMime)) {
+      return {
+        valid: false,
+        error: "Please upload a valid JPG, PNG, WebP, or GIF image.",
+      };
+    }
+
+    return { valid: true, detectedMime };
+  }
+
+  if (typeof file.path !== "string") {
     return { valid: false, error: "Invalid image upload." };
   }
 
@@ -161,18 +204,9 @@ function verifyUploadedImageFile(file) {
 function createImageUploadMiddleware(fieldName, label) {
   const friendlyLabel = label || "Image";
 
-  const storage = multer.diskStorage({
-    destination: function (req, file, cb) {
-      ensureUploadsDir();
-      cb(null, UPLOADS_DIR);
-    },
-    filename: function (req, file, cb) {
-      const typeInfo = ALLOWED_IMAGE_TYPES.get(file.mimetype);
-      const ext = typeInfo ? typeInfo.ext : ".bin";
-      const randomToken = crypto.randomBytes(6).toString("hex");
-      cb(null, `${Date.now()}-${randomToken}${ext}`);
-    },
-  });
+  // Use in-memory storage so uploads work identically on Vercel's read-only
+  // serverless filesystem and persist directly in MongoDB MediaAsset documents.
+  const storage = multer.memoryStorage();
 
   const uploader = multer({
     storage,
@@ -213,6 +247,7 @@ function createImageUploadMiddleware(fieldName, label) {
           req.uploadError = verification.error;
         } else {
           req.file.detectedMime = verification.detectedMime;
+          req.file.filename = generateUploadFilename(verification.detectedMime);
         }
       }
 

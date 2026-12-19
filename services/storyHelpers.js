@@ -204,8 +204,14 @@ function sanitizeMediaUrl(rawUrl, fallback = "") {
   return fallback;
 }
 
+function getRequestHost(req) {
+  const raw = req && req.headers ? req.headers["x-forwarded-host"] || req.headers.host : "";
+  if (typeof raw !== "string") return "";
+  return raw.split(",")[0].trim();
+}
+
 function isSameOriginMutation(req) {
-  const host = req.headers["x-forwarded-host"] || req.headers.host;
+  const host = getRequestHost(req);
   const origin = req.headers.origin;
   const referer = req.headers.referer;
   const fetchSite = req.headers["sec-fetch-site"];
@@ -623,7 +629,7 @@ function getSafeReturnUrl(req, fallback = "/") {
   if (candidate) {
     try {
       const parsed = new URL(candidate);
-      const host = req.headers["x-forwarded-host"] || req.headers.host;
+      const host = getRequestHost(req);
       if (host && parsed.host === host) {
         return `${parsed.pathname}${parsed.search}`;
       }

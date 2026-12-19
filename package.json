@@ -6,8 +6,8 @@
     "dev": "nodemon --ignore public/uploads --ignore dist --ignore src --ignore .data app.js",
     "start": "node app.js",
     "seed": "node scripts/seed.js",
-    "build": "tsc --noEmit && vite build && node --check app.js",
-    "lint": "tsc --noEmit && node --check app.js && node --check routes/api.js && node --check routes/blog.js && node --check routes/user.js && node --check models/theme.js && node --check models/blog.js && node --check models/comment.js && node --check models/user.js && node --check models/vote.js && node --check models/report.js && node --check models/mediaAsset.js && node --check middleware/authentication.js && node --check services/authentication.js && node --check services/memoryStore.js && node --check services/storyHelpers.js && node --check services/uploadSecurity.js && node --check services/rateLimiter.js && node --check services/seedEditorialContent.js && node --check data/starterStories.js && node --check data/everydayPhilosophy.js && node --check scripts/seed.js"
+    "build": "tsc --noEmit && vite build && node --check app.js && node --check server.js && node --check api/index.js && node --check services/database.js",
+    "lint": "tsc --noEmit && node --check app.js && node --check server.js && node --check api/index.js && node --check routes/api.js && node --check routes/blog.js && node --check routes/user.js && node --check models/theme.js && node --check models/blog.js && node --check models/comment.js && node --check models/user.js && node --check models/vote.js && node --check models/report.js && node --check models/mediaAsset.js && node --check middleware/authentication.js && node --check services/authentication.js && node --check services/database.js && node --check services/memoryStore.js && node --check services/storyHelpers.js && node --check services/uploadSecurity.js && node --check services/rateLimiter.js && node --check services/seedEditorialContent.js && node --check data/starterStories.js && node --check data/everydayPhilosophy.js && node --check scripts/seed.js"
   },
   "author": "",
   "license": "ISC",

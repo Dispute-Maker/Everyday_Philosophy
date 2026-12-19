@@ -42,6 +42,10 @@ const {
   persistUploadedImage,
 } = require("../services/uploadSecurity");
 const { createRateLimiter } = require("../services/rateLimiter");
+const {
+  isDatabaseConnected,
+  isDatabaseUnavailableError,
+} = require("../services/database");
 
 const handleCoverImageUpload = createImageUploadMiddleware(
   "coverImage",
@@ -198,7 +202,24 @@ router.use((req, res, next) => {
   return next();
 });
 
-// ==================== AUTHENTICATION ====================
+// ==================== HEALTH & AUTHENTICATION ====================
+
+router.get("/health", (req, res) => {
+  const connected = isDatabaseConnected();
+  if (process.env.NODE_ENV === "production" && !connected) {
+    return res.status(503).json({
+      ok: false,
+      status: "unavailable",
+      database: "disconnected",
+      error: "Database service is temporarily unavailable.",
+    });
+  }
+  return res.json({
+    ok: true,
+    status: "ok",
+    database: connected ? "connected" : "fallback",
+  });
+});
 
 router.get("/auth/me", (req, res) => {
   return res.json({
@@ -269,7 +290,7 @@ router.post("/auth/signup", authRateLimiter, async (req, res, next) => {
   }
 });
 
-router.post("/auth/signin", authRateLimiter, async (req, res) => {
+router.post("/auth/signin", authRateLimiter, async (req, res, next) => {
   if (req.rateLimitExceeded) {
     return res.status(429).json({ error: req.rateLimitExceeded.message });
   }
@@ -288,7 +309,10 @@ router.post("/auth/signin", authRateLimiter, async (req, res) => {
     return res.json({
       user: dbUser ? serializePrivateUser(dbUser) : null,
     });
-  } catch {
+  } catch (err) {
+    if (isDatabaseUnavailableError(err)) {
+      return next(err);
+    }
     return res.status(401).json({
       error: "Incorrect email or password.",
     });
