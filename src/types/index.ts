@@ -2,6 +2,7 @@ export interface AuthorSummary {
   _id: string | null;
   fullName: string;
   penName?: string;
+  preferredAuthorIdentity?: "real" | "pen";
   displayAuthorName?: string;
   bio?: string;
   profileImageURL: string;
@@ -29,11 +30,12 @@ export interface TagSummary {
 export interface PostSummary {
   _id: string;
   title: string;
-  body: string;
+  body?: string;
   topic: string;
   topicSlug: string;
   tags: TagSummary[];
   excerpt: string;
+  readTime?: string | null;
   coverImageURL: string;
   coverImageAlt: string;
   authorIdentity: "real" | "pen";
@@ -107,6 +109,7 @@ export interface PostsListResponse {
   totalPages: number;
   hasPrev: boolean;
   hasNext: boolean;
+  nextCursor?: string | null;
   sort: "recommended" | "newest" | "popular" | "top";
   activeTopicSlug: string;
   query: string;

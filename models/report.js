@@ -204,7 +204,7 @@ const Report = {
           reviewedAt: new Date(),
           resolutionNote: cleanNote,
         },
-        { new: true }
+        { returnDocument: "after" }
       )
         .populate("reporterId", "fullName")
         .populate("reviewedBy", "fullName")

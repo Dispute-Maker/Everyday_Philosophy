@@ -30,6 +30,7 @@ const voteSchema = new Schema(
 
 voteSchema.index({ userId: 1, blogId: 1 }, { unique: true });
 voteSchema.index({ blogId: 1 });
+voteSchema.index({ userId: 1, value: 1, updatedAt: -1 });
 
 const MongooseVote = model("vote", voteSchema);
 
@@ -87,7 +88,7 @@ const Vote = {
         await MongooseVote.findOneAndUpdate(
           { userId: targetUserId, blogId: targetBlogId },
           { $set: { value: desiredValue } },
-          { upsert: true, new: true }
+          { upsert: true, returnDocument: "after" }
         );
       }
 
@@ -156,18 +157,55 @@ const Vote = {
     let voteDocs = [];
 
     if (isDbConnected()) {
-      const validIds = normalizedIds.filter((id) =>
-        mongoose.isValidObjectId(id)
-      );
-      if (validIds.length === 0) return result;
-      voteDocs = await MongooseVote.find(
-        { blogId: { $in: validIds } },
-        "userId blogId value"
-      ).lean();
-    } else {
-      const idSet = new Set(normalizedIds);
-      voteDocs = memoryStore.votes.filter((v) => idSet.has(String(v.blogId)));
+      const validObjectIds = normalizedIds
+        .filter((id) => mongoose.isValidObjectId(id))
+        .map((id) => new mongoose.Types.ObjectId(id));
+      if (validObjectIds.length === 0) return result;
+
+      const viewerObjectId =
+        viewerId && mongoose.isValidObjectId(viewerId)
+          ? new mongoose.Types.ObjectId(viewerId)
+          : null;
+
+      const groupStage = {
+        _id: "$blogId",
+        upvotes: {
+          $sum: { $cond: [{ $eq: ["$value", 1] }, 1, 0] },
+        },
+        downvotes: {
+          $sum: { $cond: [{ $eq: ["$value", -1] }, 1, 0] },
+        },
+      };
+      if (viewerObjectId) {
+        groupStage.userVote = {
+          $sum: {
+            $cond: [{ $eq: ["$userId", viewerObjectId] }, "$value", 0],
+          },
+        };
+      }
+
+      const rows = await MongooseVote.aggregate([
+        { $match: { blogId: { $in: validObjectIds } } },
+        { $group: groupStage },
+      ]);
+
+      for (const row of rows) {
+        const bId = String(row._id);
+        const upvotes = Number(row.upvotes) || 0;
+        const downvotes = Number(row.downvotes) || 0;
+        const rawUserVote = Number(row.userVote) || 0;
+        result.set(bId, {
+          upvotes,
+          downvotes,
+          score: upvotes - downvotes,
+          userVote: rawUserVote === 1 ? 1 : rawUserVote === -1 ? -1 : 0,
+        });
+      }
+      return result;
     }
+
+    const idSet = new Set(normalizedIds);
+    voteDocs = memoryStore.votes.filter((v) => idSet.has(String(v.blogId)));
 
     for (const v of voteDocs) {
       const bId = String(v.blogId);

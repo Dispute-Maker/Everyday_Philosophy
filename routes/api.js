@@ -1,4 +1,5 @@
 const express = require("express");
+const mongoose = require("mongoose");
 const router = express.Router();
 const User = require("../models/user");
 const Blog = require("../models/blog");
@@ -20,8 +21,10 @@ const {
   normalizeSearchQuery,
   slugifyTopic,
   resolveCanonicalTheme,
+  getCanonicalSlugsMatchingTarget,
   normalizeTags,
   storyMatchesTopicSlug,
+  slugToLooseMatchRegex,
   resolveAuthorDisplayName,
   decorateStory,
   decorateStories,
@@ -29,7 +32,6 @@ const {
   sortByPopularity,
   sortTopStories,
   sortRecommendedStories,
-  extractTopicDirectory,
   extractAuthorDirectory,
   findRelatedStories,
   isSameOriginMutation,
@@ -45,6 +47,7 @@ const { createRateLimiter } = require("../services/rateLimiter");
 const {
   isDatabaseConnected,
   isDatabaseUnavailableError,
+  isProductionEnv,
 } = require("../services/database");
 
 const handleCoverImageUpload = createImageUploadMiddleware(
@@ -80,6 +83,21 @@ const MAX_TITLE_LENGTH = 200;
 const MAX_BODY_LENGTH = 50000;
 const MAX_COMMENT_LENGTH = 2000;
 const MAX_ALT_LENGTH = 240;
+const AUTHOR_POPULATE_FIELDS =
+  "fullName penName preferredAuthorIdentity bio profileImageURL isEditorialAccount";
+const COMMENT_AUTHOR_POPULATE_FIELDS =
+  "fullName penName preferredAuthorIdentity profileImageURL isEditorialAccount";
+
+function isValidResourceId(id) {
+  return typeof id === "string" && mongoose.isValidObjectId(id.trim());
+}
+
+function toListSummary(story) {
+  if (!story) return story;
+  const copy = { ...story };
+  delete copy.body;
+  return copy;
+}
 
 function isOwner(blog, user) {
   if (!blog || !user || !blog.createdBy) return false;
@@ -128,9 +146,11 @@ function serializeComment(comment) {
       author && typeof author === "object" && author._id
         ? {
             _id: String(author._id),
-            fullName: author.fullName || "Everyday Philosophy Reader",
+            fullName: author.fullName || penName || "Former Writer",
             penName,
-            displayAuthorName: resolveAuthorDisplayName(author, "real"),
+            preferredAuthorIdentity:
+              author.preferredAuthorIdentity === "pen" ? "pen" : "real",
+            displayAuthorName: resolveAuthorDisplayName(author),
             profileImageURL: sanitizeMediaUrl(
               author.profileImageURL,
               "/images/default.png"
@@ -139,9 +159,10 @@ function serializeComment(comment) {
           }
         : {
             _id: null,
-            fullName: "Everyday Philosophy Reader",
+            fullName: "Former Writer",
             penName: "",
-            displayAuthorName: "Everyday Philosophy Reader",
+            preferredAuthorIdentity: "real",
+            displayAuthorName: "Former Writer",
             profileImageURL: "/images/default.png",
             isEditorialAccount: false,
           },
@@ -206,7 +227,7 @@ router.use((req, res, next) => {
 
 router.get("/health", (req, res) => {
   const connected = isDatabaseConnected();
-  if (process.env.NODE_ENV === "production" && !connected) {
+  if (isProductionEnv() && !connected) {
     return res.status(503).json({
       ok: false,
       status: "unavailable",
@@ -328,12 +349,11 @@ router.post("/auth/logout", (req, res) => {
 
 router.get("/posts/themes", async (req, res, next) => {
   try {
-    const allPublished = await Blog.find(PUBLISHED_FILTER).sort({ createdAt: -1 });
-    const themes = extractTopicDirectory(allPublished);
+    const { themes, totalPosts } = await Blog.countByTopic();
     return res.json({
       themes,
       canonicalThemes: CANONICAL_THEMES,
-      totalPosts: allPublished.length,
+      totalPosts,
     });
   } catch (err) {
     return next(err);
@@ -366,72 +386,228 @@ router.get("/posts", async (req, res, next) => {
         : 12;
 
     const currentUserId = req.user ? req.user._id : null;
+    const includeMeta = page === 1;
 
-    const allPublished = await Blog.find(PUBLISHED_FILTER)
-      .sort({ createdAt: -1 })
-      .populate("createdBy", "fullName penName bio profileImageURL isEditorialAccount");
+    // Build DB-side filter directly so MongoDB handles filtering and pagination efficiently
+    const filter = { status: { $ne: "draft" } };
+    const andClauses = [];
 
-    const enrichedAll = await enrichStories(allPublished, currentUserId);
-    const topicDirectory = extractTopicDirectory(enrichedAll);
-    const popularThemes = [...topicDirectory].sort((a, b) => b.count - a.count);
-    const featuredPosts = sortRecommendedStories(enrichedAll).slice(0, 3);
-    const featuredAuthors = extractAuthorDirectory(enrichedAll, 6);
-
-    let filtered = enrichedAll;
     if (topicSlug) {
-      filtered = filtered.filter((story) =>
-        storyMatchesTopicSlug(story, topicSlug)
-      );
+      const matchSet = getCanonicalSlugsMatchingTarget(topicSlug);
+      if (matchSet) {
+        const slugList = Array.from(matchSet.allowedSlugs);
+        const topicOrClauses = [{ topicSlug: { $in: slugList } }];
+        for (const s of slugList) {
+          const looseRegex = slugToLooseMatchRegex(s);
+          if (looseRegex) {
+            topicOrClauses.push({ topic: looseRegex });
+          }
+        }
+        andClauses.push({ $or: topicOrClauses });
+      }
     }
 
+    let queryRegex = null;
     if (query) {
-      const regex = new RegExp(escapeRegExp(query), "i");
-      filtered = filtered.filter((story) => {
-        const titleMatch = typeof story.title === "string" && regex.test(story.title);
-        const bodyMatch = typeof story.body === "string" && regex.test(story.body);
-        const excerptMatch =
-          typeof story.excerpt === "string" && regex.test(story.excerpt);
-        const topicMatch = typeof story.topic === "string" && regex.test(story.topic);
-        const tagMatch =
-          Array.isArray(story.tags) &&
-          story.tags.some((tag) => tag && regex.test(tag.label));
-        const displayNameMatch =
-          typeof story.displayAuthorName === "string" &&
-          regex.test(story.displayAuthorName);
-        const authorMatch =
-          story.createdBy &&
-          ((typeof story.createdBy.fullName === "string" &&
-            regex.test(story.createdBy.fullName)) ||
-            (typeof story.createdBy.penName === "string" &&
-              regex.test(story.createdBy.penName)));
-        return (
-          titleMatch ||
-          bodyMatch ||
-          excerptMatch ||
-          topicMatch ||
-          tagMatch ||
-          displayNameMatch ||
-          authorMatch
-        );
-      });
+      queryRegex = new RegExp(escapeRegExp(query), "i");
+      const matchedAuthorIds = await User.findIdsByNameRegex(queryRegex);
+      const searchOr = [
+        { title: queryRegex },
+        { excerpt: queryRegex },
+        { body: queryRegex },
+        { topic: queryRegex },
+        { tags: queryRegex },
+      ];
+      if (matchedAuthorIds.length > 0) {
+        searchOr.push({ createdBy: { $in: matchedAuthorIds } });
+      }
+      andClauses.push({ $or: searchOr });
     }
 
-    let ordered;
-    if (sort === "newest") {
-      ordered = sortByNewest(filtered);
-    } else if (sort === "popular") {
-      ordered = sortByPopularity(filtered);
-    } else if (sort === "top") {
-      ordered = sortTopStories(filtered);
+    if (andClauses.length > 0) {
+      filter.$and = andClauses;
+    }
+
+    const LIST_META_FIELDS = "_id createdAt topicSlug topic isEditorial createdBy";
+    const LIST_DOC_FIELDS =
+      "title body topic topicSlug tags slug excerpt coverImageURL coverImageAlt authorIdentity isEditorial status createdBy createdAt updatedAt";
+
+    let totalCount = 0;
+    let totalPages = 1;
+    let safePage = page;
+    let pagedPosts = [];
+    let featuredPosts = [];
+    let topicDirectory = [];
+    let popularThemes = [];
+    let featuredAuthors = [];
+
+    const dbSupportsTopicClause = isDatabaseConnected();
+
+    if (sort === "newest" && (dbSupportsTopicClause || (!topicSlug && !query))) {
+      const offset = (page - 1) * limit;
+      const [countResult, pageDocs, topicAgg] = await Promise.all([
+        Blog.countDocuments(filter),
+        Blog.find(filter, LIST_DOC_FIELDS)
+          .sort({ createdAt: -1 })
+          .skip(offset)
+          .limit(limit)
+          .populate("createdBy", AUTHOR_POPULATE_FIELDS)
+          .lean(),
+        includeMeta ? Blog.countByTopic() : Promise.resolve(null),
+      ]);
+
+      totalCount = countResult;
+      totalPages = Math.max(1, Math.ceil(totalCount / limit));
+      safePage = Math.min(page, totalPages);
+
+      const finalDocs =
+        safePage !== page
+          ? await Blog.find(filter, LIST_DOC_FIELDS)
+              .sort({ createdAt: -1 })
+              .skip((safePage - 1) * limit)
+              .limit(limit)
+              .populate("createdBy", AUTHOR_POPULATE_FIELDS)
+              .lean()
+          : pageDocs;
+
+      const enrichedPage = await enrichStories(finalDocs, currentUserId);
+      pagedPosts = enrichedPage.map(toListSummary);
+
+      if (includeMeta) {
+        topicDirectory = topicAgg ? topicAgg.themes : [];
+        popularThemes = [...topicDirectory].sort((a, b) => b.count - a.count);
+        featuredPosts = pagedPosts.slice(0, 3);
+        featuredAuthors = extractAuthorDirectory(enrichedPage, 6);
+      }
     } else {
-      ordered = sortRecommendedStories(filtered);
+      // Lightweight metadata-only ranking (no full body text, no author population until sliced)
+      const [rawMetaDocs, topicAgg] = await Promise.all([
+        Blog.find(
+          dbSupportsTopicClause ? filter : PUBLISHED_FILTER,
+          LIST_META_FIELDS
+        )
+          .sort({ createdAt: -1 })
+          .lean(),
+        includeMeta ? Blog.countByTopic() : Promise.resolve(null),
+      ]);
+
+      let candidateMeta = rawMetaDocs;
+      if (!dbSupportsTopicClause) {
+        if (topicSlug) {
+          candidateMeta = candidateMeta.filter((story) =>
+            storyMatchesTopicSlug(story, topicSlug)
+          );
+        }
+        if (queryRegex) {
+          const allFull = await Blog.find(PUBLISHED_FILTER, LIST_DOC_FIELDS)
+            .sort({ createdAt: -1 })
+            .populate("createdBy", AUTHOR_POPULATE_FIELDS)
+            .lean();
+          const matchedIds = new Set(
+            allFull
+              .filter((story) => {
+                const author = story.createdBy || {};
+                const tagHit =
+                  Array.isArray(story.tags) &&
+                  story.tags.some((t) => queryRegex.test(typeof t === "string" ? t : t && t.label));
+                return (
+                  queryRegex.test(story.title || "") ||
+                  queryRegex.test(story.excerpt || "") ||
+                  queryRegex.test(story.body || "") ||
+                  queryRegex.test(story.topic || "") ||
+                  tagHit ||
+                  queryRegex.test(author.fullName || "") ||
+                  queryRegex.test(author.penName || "")
+                );
+              })
+              .map((s) => String(s._id))
+          );
+          candidateMeta = candidateMeta.filter((m) => matchedIds.has(String(m._id)));
+        }
+      }
+
+      const candidateIds = candidateMeta.map((m) => String(m._id));
+      const [voteSummaryMap, commentCountMap] = await Promise.all([
+        Vote.getSummaryMapForBlogs(candidateIds, null),
+        Comment.countMapForBlogs(candidateIds),
+      ]);
+
+      const rankedInput = candidateMeta.map((m) => {
+        const idStr = String(m._id);
+        const vote = voteSummaryMap.get(idStr) || {
+          upvotes: 0,
+          downvotes: 0,
+          score: 0,
+        };
+        const canonical = resolveCanonicalTheme(m.topicSlug || m.topic, {
+          strict: false,
+        });
+        return {
+          _id: idStr,
+          createdAt: m.createdAt,
+          topicSlug: canonical.slug,
+          isEditorial: Boolean(m.isEditorial),
+          upvotes: vote.upvotes,
+          downvotes: vote.downvotes,
+          score: vote.score,
+          commentCount: commentCountMap.get(idStr) || 0,
+        };
+      });
+
+      let orderedMeta;
+      if (sort === "newest") {
+        orderedMeta = sortByNewest(rankedInput);
+      } else if (sort === "popular") {
+        orderedMeta = sortByPopularity(rankedInput);
+      } else if (sort === "top") {
+        orderedMeta = sortTopStories(rankedInput);
+      } else {
+        orderedMeta = sortRecommendedStories(rankedInput);
+      }
+
+      totalCount = orderedMeta.length;
+      totalPages = Math.max(1, Math.ceil(totalCount / limit));
+      safePage = Math.min(page, totalPages);
+      const offset = (safePage - 1) * limit;
+      const pageIds = orderedMeta.slice(offset, offset + limit).map((m) => m._id);
+
+      let featuredIds = [];
+      if (includeMeta) {
+        featuredIds = (
+          sort === "recommended"
+            ? orderedMeta
+            : sortRecommendedStories(rankedInput)
+        )
+          .slice(0, 3)
+          .map((m) => m._id);
+      }
+
+      const fetchIds = Array.from(new Set([...pageIds, ...featuredIds]));
+      const fetchedDocs = await Blog.findByIdsOrdered(fetchIds, LIST_DOC_FIELDS);
+      const enrichedFetched = await enrichStories(fetchedDocs, currentUserId);
+      const enrichedById = new Map(enrichedFetched.map((d) => [d._id, d]));
+
+      const enrichedPage = pageIds
+        .map((id) => enrichedById.get(id))
+        .filter(Boolean);
+      pagedPosts = enrichedPage.map(toListSummary);
+
+      if (includeMeta) {
+        topicDirectory = topicAgg ? topicAgg.themes : [];
+        popularThemes = [...topicDirectory].sort((a, b) => b.count - a.count);
+        featuredPosts = featuredIds
+          .map((id) => enrichedById.get(id))
+          .filter(Boolean)
+          .map(toListSummary);
+        featuredAuthors = extractAuthorDirectory(enrichedFetched, 6);
+      }
     }
 
-    const totalCount = ordered.length;
-    const totalPages = Math.max(1, Math.ceil(totalCount / limit));
-    const safePage = Math.min(page, totalPages);
-    const offset = (safePage - 1) * limit;
-    const pagedPosts = ordered.slice(offset, offset + limit);
+    const lastPost = pagedPosts[pagedPosts.length - 1];
+    const nextCursor =
+      safePage < totalPages && lastPost
+        ? `${new Date(lastPost.createdAt || 0).toISOString()}_${lastPost._id}`
+        : null;
 
     return res.json({
       posts: pagedPosts,
@@ -441,6 +617,7 @@ router.get("/posts", async (req, res, next) => {
       totalPages,
       hasPrev: safePage > 1,
       hasNext: safePage < totalPages,
+      nextCursor,
       sort,
       activeTopicSlug: topicSlug,
       query,
@@ -457,10 +634,12 @@ router.get("/posts", async (req, res, next) => {
 
 router.get("/posts/:id", async (req, res, next) => {
   try {
-    const blog = await Blog.findById(req.params.id).populate(
-      "createdBy",
-      "fullName penName bio profileImageURL isEditorialAccount"
-    );
+    if (!isValidResourceId(req.params.id)) {
+      return res.status(400).json({ error: "Invalid writing ID." });
+    }
+    const blog = await Blog.findById(req.params.id)
+      .populate("createdBy", AUTHOR_POPULATE_FIELDS)
+      .lean();
     if (!blog) {
       return res.status(404).json({ error: "Writing not found." });
     }
@@ -472,19 +651,23 @@ router.get("/posts/:id", async (req, res, next) => {
 
     const currentUserId = req.user ? req.user._id : null;
     const blogId = String(blog._id);
+    const RELATED_FIELDS =
+      "title body topic topicSlug tags slug excerpt coverImageURL coverImageAlt authorIdentity isEditorial status createdBy createdAt updatedAt";
 
     const [comments, bookmarkIds, voteSummaryMap, commentCountMap, otherBlogs] =
       await Promise.all([
         Comment.find({ blogId })
           .sort({ createdAt: 1 })
-          .populate("createdBy", "fullName penName profileImageURL isEditorialAccount"),
+          .populate("createdBy", COMMENT_AUTHOR_POPULATE_FIELDS)
+          .lean(),
         currentUserId ? User.getBookmarkIds(currentUserId) : Promise.resolve([]),
         Vote.getSummaryMapForBlogs([blogId], currentUserId),
         Comment.countMapForBlogs([blogId]),
-        Blog.find({ _id: { $ne: blog._id }, status: { $ne: "draft" } })
+        Blog.find({ _id: { $ne: blog._id }, status: { $ne: "draft" } }, RELATED_FIELDS)
           .sort({ createdAt: -1 })
-          .limit(30)
-          .populate("createdBy", "fullName penName bio profileImageURL isEditorialAccount"),
+          .limit(24)
+          .populate("createdBy", AUTHOR_POPULATE_FIELDS)
+          .lean(),
       ]);
 
     const decoratedBlog = decorateStory(
@@ -496,7 +679,9 @@ router.get("/posts/:id", async (req, res, next) => {
     );
 
     const enrichedOthers = await enrichStories(otherBlogs, currentUserId);
-    const relatedPosts = findRelatedStories(decoratedBlog, enrichedOthers, 3);
+    const relatedPosts = findRelatedStories(decoratedBlog, enrichedOthers, 3).map(
+      toListSummary
+    );
 
     return res.json({
       post: decoratedBlog,
@@ -608,6 +793,19 @@ router.post(
           (await persistUploadedImage(req.file, req.user._id)) || "";
       }
 
+      const requestedIdentity =
+        req.body.authorIdentity === "pen" &&
+        typeof req.user.penName === "string" &&
+        req.user.penName.trim()
+          ? "pen"
+          : req.body.authorIdentity === "real"
+            ? "real"
+            : req.user.preferredAuthorIdentity === "pen" &&
+                typeof req.user.penName === "string" &&
+                req.user.penName.trim()
+              ? "pen"
+              : "real";
+
       const created = await Blog.create({
         title,
         body: rawBody,
@@ -615,16 +813,15 @@ router.post(
         topicSlug: finalTheme.slug,
         tags,
         status: rawStatus,
-        authorIdentity: "real",
+        authorIdentity: requestedIdentity,
         createdBy: req.user._id,
         coverImageURL,
         coverImageAlt: coverImageURL ? rawCoverAlt : "",
       });
 
-      const populated = await Blog.findById(created._id).populate(
-        "createdBy",
-        "fullName penName bio profileImageURL isEditorialAccount"
-      );
+      const populated = await Blog.findById(created._id)
+        .populate("createdBy", AUTHOR_POPULATE_FIELDS)
+        .lean();
       const [decorated] = await enrichStories([populated], req.user._id);
 
       return res.status(201).json({ post: decorated });
@@ -743,6 +940,17 @@ async function handleUpdatePost(req, res, next) {
     const finalTheme =
       canonicalTheme || resolveCanonicalTheme("reflections", { strict: false });
 
+    const requestedIdentity =
+      req.body.authorIdentity === "pen" &&
+      typeof req.user.penName === "string" &&
+      req.user.penName.trim()
+        ? "pen"
+        : req.body.authorIdentity === "real"
+          ? "real"
+          : existingBlog.authorIdentity === "pen"
+            ? "pen"
+            : "real";
+
     const previousCoverURL = existingBlog.coverImageURL;
     const updates = {
       title,
@@ -751,7 +959,7 @@ async function handleUpdatePost(req, res, next) {
       topicSlug: finalTheme.slug,
       tags,
       status,
-      authorIdentity: "real",
+      authorIdentity: requestedIdentity,
     };
 
     if (typeof req.body.coverImageAlt === "string") {
@@ -783,10 +991,9 @@ async function handleUpdatePost(req, res, next) {
       cleanupUploadedUrl(previousCoverURL);
     }
 
-    const populated = await Blog.findById(req.params.id).populate(
-      "createdBy",
-      "fullName penName bio profileImageURL isEditorialAccount"
-    );
+    const populated = await Blog.findById(req.params.id)
+      .populate("createdBy", AUTHOR_POPULATE_FIELDS)
+      .lean();
     const [decorated] = await enrichStories([populated], req.user._id);
 
     return res.json({ post: decorated });
@@ -839,10 +1046,9 @@ router.patch(
       }
 
       await Blog.updateById(req.params.id, { status: nextStatus });
-      const populated = await Blog.findById(req.params.id).populate(
-        "createdBy",
-        "fullName penName bio profileImageURL isEditorialAccount"
-      );
+      const populated = await Blog.findById(req.params.id)
+        .populate("createdBy", AUTHOR_POPULATE_FIELDS)
+        .lean();
       const [decorated] = await enrichStories([populated], req.user._id);
       return res.json({ post: decorated });
     } catch (err) {
@@ -975,7 +1181,10 @@ router.delete("/posts/:id/bookmark", requireAuthentication, (req, res, next) =>
 
 router.get("/posts/:id/comments", async (req, res, next) => {
   try {
-    const blog = await Blog.findById(req.params.id);
+    if (!isValidResourceId(req.params.id)) {
+      return res.status(400).json({ error: "Invalid writing ID." });
+    }
+    const blog = await Blog.findById(req.params.id).lean();
     if (!blog) {
       return res.status(404).json({ error: "Writing not found." });
     }
@@ -984,7 +1193,8 @@ router.get("/posts/:id/comments", async (req, res, next) => {
     }
     const comments = await Comment.find({ blogId: req.params.id })
       .sort({ createdAt: 1 })
-      .populate("createdBy", "fullName penName profileImageURL isEditorialAccount");
+      .populate("createdBy", COMMENT_AUTHOR_POPULATE_FIELDS)
+      .lean();
 
     return res.json({
       comments: buildCommentThreads(comments),
@@ -1005,6 +1215,9 @@ router.post(
         return res.status(429).json({ error: req.rateLimitExceeded.message });
       }
 
+      if (!isValidResourceId(req.params.id)) {
+        return res.status(400).json({ error: "Invalid writing ID." });
+      }
       const blogExists = await Blog.existsById(req.params.id, {
         publishedOnly: true,
       });
@@ -1152,13 +1365,16 @@ router.get("/me/writings", requireAuthentication, async (req, res, next) => {
     const [userBlogs, bookmarkIds] = await Promise.all([
       Blog.find({ createdBy: req.user._id })
         .sort({ createdAt: -1 })
-        .populate("createdBy", "fullName penName bio profileImageURL isEditorialAccount"),
+        .populate("createdBy", AUTHOR_POPULATE_FIELDS)
+        .lean(),
       User.getBookmarkIds(req.user._id),
     ]);
 
     const [enriched, savedPublished] = await Promise.all([
       enrichStories(userBlogs, req.user._id),
-      bookmarkIds.length > 0 ? Blog.findByIdsOrdered(bookmarkIds) : Promise.resolve([]),
+      bookmarkIds.length > 0
+        ? Blog.findByIdsOrdered(bookmarkIds, "_id")
+        : Promise.resolve([]),
     ]);
     const drafts = enriched
       .filter((story) => story.isDraft)
@@ -1249,11 +1465,26 @@ router.patch(
         });
       }
 
+      const penNameProvided = typeof req.body.penName === "string";
+      const nextPenName = penNameProvided
+        ? req.body.penName.trim().slice(0, MAX_PEN_NAME_LENGTH)
+        : typeof plainCurrent.penName === "string"
+          ? plainCurrent.penName
+          : "";
+      const nextPreferredIdentity =
+        req.body.preferredAuthorIdentity === "pen" && nextPenName
+          ? "pen"
+          : req.body.preferredAuthorIdentity === "real"
+            ? "real"
+            : plainCurrent.preferredAuthorIdentity === "pen" && nextPenName
+              ? "pen"
+              : "real";
+
       const previousProfileImageURL = plainCurrent.profileImageURL;
       const updates = {
         fullName,
-        penName: "",
-        preferredAuthorIdentity: "real",
+        penName: nextPenName,
+        preferredAuthorIdentity: nextPreferredIdentity,
         bio,
       };
       const removeProfileImage =
@@ -1344,6 +1575,10 @@ router.patch(
 
 router.get("/users/:id", async (req, res, next) => {
   try {
+    if (!isValidResourceId(req.params.id)) {
+      return res.status(400).json({ error: "Invalid author ID." });
+    }
+
     const author = await User.findById(
       req.params.id,
       "fullName penName preferredAuthorIdentity bio profileImageURL createdAt isEditorialAccount"
@@ -1354,18 +1589,26 @@ router.get("/users/:id", async (req, res, next) => {
 
     const viewerId = req.user ? req.user._id : null;
     const isOwner = Boolean(req.user && String(req.user._id) === String(author._id));
+    const LIST_DOC_FIELDS =
+      "title body topic topicSlug tags slug excerpt coverImageURL coverImageAlt authorIdentity isEditorial status createdBy createdAt updatedAt";
 
     const [authorBlogs, authorComments] = await Promise.all([
-      Blog.find({
-        createdBy: author._id,
-        status: { $ne: "draft" },
-      })
+      Blog.find(
+        {
+          createdBy: author._id,
+          status: { $ne: "draft" },
+        },
+        LIST_DOC_FIELDS
+      )
         .sort({ createdAt: -1 })
-        .populate("createdBy", "fullName penName bio profileImageURL isEditorialAccount"),
+        .populate("createdBy", AUTHOR_POPULATE_FIELDS)
+        .lean(),
       Comment.findByUser(author._id),
     ]);
 
-    const enrichedPosts = await enrichStories(authorBlogs, viewerId);
+    const enrichedPosts = (await enrichStories(authorBlogs, viewerId)).map(
+      toListSummary
+    );
 
     let savedPosts = [];
     let upvotedPosts = [];
@@ -1373,34 +1616,46 @@ router.get("/users/:id", async (req, res, next) => {
     let draftCount = 0;
 
     if (isOwner) {
-      const [bookmarkIds, upvotedIds, downvotedIds, ownerDrafts] = await Promise.all([
-        User.getBookmarkIds(author._id),
-        Vote.findBlogIdsByUser(author._id, 1),
-        Vote.findBlogIdsByUser(author._id, -1),
-        Blog.find({ createdBy: author._id, status: "draft" }),
-      ]);
-      draftCount = Array.isArray(ownerDrafts) ? ownerDrafts.length : 0;
+      const [bookmarkIds, upvotedIds, downvotedIds, ownerDraftCount] =
+        await Promise.all([
+          User.getBookmarkIds(author._id),
+          Vote.findBlogIdsByUser(author._id, 1),
+          Vote.findBlogIdsByUser(author._id, -1),
+          Blog.countDocuments({ createdBy: author._id, status: "draft" }),
+        ]);
+      draftCount = ownerDraftCount;
 
       const [savedDocs, upDocs, downDocs] = await Promise.all([
-        Blog.findByIdsOrdered([...bookmarkIds].reverse()),
-        Blog.findByIdsOrdered(upvotedIds),
-        Blog.findByIdsOrdered(downvotedIds),
+        Blog.findByIdsOrdered([...bookmarkIds].reverse(), LIST_DOC_FIELDS),
+        Blog.findByIdsOrdered(upvotedIds, LIST_DOC_FIELDS),
+        Blog.findByIdsOrdered(downvotedIds, LIST_DOC_FIELDS),
       ]);
 
-      [savedPosts, upvotedPosts, downvotedPosts] = await Promise.all([
+      const [enrichedSaved, enrichedUp, enrichedDown] = await Promise.all([
         enrichStories(savedDocs, viewerId),
         enrichStories(upDocs, viewerId),
         enrichStories(downDocs, viewerId),
       ]);
+      savedPosts = enrichedSaved.map(toListSummary);
+      upvotedPosts = enrichedUp.map(toListSummary);
+      downvotedPosts = enrichedDown.map(toListSummary);
     }
 
     const plainAuthor =
       typeof author.toObject === "function" ? author.toObject() : { ...author };
+    const cleanPenName =
+      typeof plainAuthor.penName === "string" ? plainAuthor.penName.trim() : "";
+    const preferredAuthorIdentity =
+      plainAuthor.preferredAuthorIdentity === "pen" && cleanPenName
+        ? "pen"
+        : "real";
 
     return res.json({
       author: {
         _id: String(plainAuthor._id),
         fullName: plainAuthor.fullName,
+        penName: cleanPenName,
+        preferredAuthorIdentity,
         displayAuthorName: resolveAuthorDisplayName(plainAuthor),
         bio: typeof plainAuthor.bio === "string" ? plainAuthor.bio : "",
         profileImageURL: sanitizeMediaUrl(
@@ -1512,48 +1767,61 @@ router.get(
         typeof req.query.status === "string" ? req.query.status.trim() : "";
       const reports = await Report.listAll({ status });
 
-      const hydrated = await Promise.all(
-        reports.map(async (report) => {
-          let targetPreview = "";
-          let targetExists = false;
-          let targetAuthorName = "";
-
-          if (report.targetType === "post") {
-            const post = await Blog.findById(report.targetId).populate(
-              "createdBy",
-              "fullName penName"
-            );
-            if (post) {
-              targetExists = true;
-              targetPreview = post.title || "";
-              targetAuthorName =
-                post.createdBy && post.createdBy.fullName
-                  ? post.createdBy.fullName
-                  : "";
-            }
-          } else {
-            const comment = await Comment.findById(report.targetId);
-            if (comment) {
-              targetExists = true;
-              targetPreview = comment.content || "";
-              targetAuthorName =
-                comment.createdBy && comment.createdBy.fullName
-                  ? comment.createdBy.fullName
-                  : "";
-            }
-          }
-
-          return {
-            ...report,
-            _id: String(report._id),
-            targetId: String(report.targetId),
-            blogId: String(report.blogId),
-            targetPreview,
-            targetExists,
-            targetAuthorName,
-          };
-        })
+      const postIds = Array.from(
+        new Set(
+          reports
+            .filter((r) => r.targetType === "post" && r.targetId)
+            .map((r) => String(r.targetId))
+        )
       );
+      const commentIds = Array.from(
+        new Set(
+          reports
+            .filter((r) => r.targetType === "comment" && r.targetId)
+            .map((r) => String(r.targetId))
+        )
+      );
+
+      const [posts, comments] = await Promise.all([
+        Blog.findByIdsAnyStatus(postIds, "title createdBy status"),
+        Comment.findByIds(commentIds),
+      ]);
+
+      const postById = new Map(posts.map((p) => [String(p._id), p]));
+      const commentById = new Map(comments.map((c) => [String(c._id), c]));
+
+      const hydrated = reports.map((report) => {
+        let targetPreview = "";
+        let targetExists = false;
+        let targetAuthorName = "";
+        const targetKey = String(report.targetId);
+
+        if (report.targetType === "post") {
+          const post = postById.get(targetKey);
+          if (post) {
+            targetExists = true;
+            targetPreview = post.title || "";
+            targetAuthorName = resolveAuthorDisplayName(post.createdBy);
+          }
+        } else {
+          const comment = commentById.get(targetKey);
+          if (comment) {
+            targetExists = true;
+            targetPreview = comment.content || "";
+            targetAuthorName = resolveAuthorDisplayName(comment.createdBy);
+          }
+        }
+
+        return {
+          ...report,
+          _id: String(report._id),
+          targetId: targetKey,
+          blogId: String(report.blogId),
+          targetPreview,
+          targetExists,
+          targetAuthorName,
+        };
+      });
 
       return res.json({ reports: hydrated });
     } catch (err) {

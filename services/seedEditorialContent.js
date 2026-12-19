@@ -79,23 +79,31 @@ async function seedEditorialContent({ quiet = false } = {}) {
       Date.now() - (Number(story.daysAgo) || 1) * 24 * 60 * 60 * 1000
     );
 
-    await Blog.create({
-      title: story.title,
-      body: story.body,
-      topic: story.topic,
-      topicSlug: story.topicSlug,
-      tags: story.tags,
-      slug: story.slug,
-      excerpt: story.excerpt,
-      coverImageURL: story.coverImageURL,
-      coverImageAlt: story.coverImageAlt,
-      authorIdentity: "real",
-      isEditorial: true,
-      createdBy: editorialAccount._id,
-      createdAt: publishedAt,
-      updatedAt: publishedAt,
-    });
-    inserted += 1;
+    try {
+      await Blog.create({
+        title: story.title,
+        body: story.body,
+        topic: story.topic,
+        topicSlug: story.topicSlug,
+        tags: story.tags,
+        slug: story.slug,
+        excerpt: story.excerpt,
+        coverImageURL: story.coverImageURL,
+        coverImageAlt: story.coverImageAlt,
+        authorIdentity: "real",
+        isEditorial: true,
+        createdBy: editorialAccount._id,
+        createdAt: publishedAt,
+        updatedAt: publishedAt,
+      });
+      inserted += 1;
+    } catch (err) {
+      if (err && err.code === 11000) {
+        skipped += 1;
+      } else {
+        throw err;
+      }
+    }
   }
 
   await migrateExistingVotes({ quiet });

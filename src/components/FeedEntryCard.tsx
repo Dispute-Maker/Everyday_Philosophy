@@ -32,7 +32,7 @@ export function FeedEntryCard({
   const [shareNote, setShareNote] = useState<string | null>(null);
 
   const postDate = formatShortDate(story.createdAt);
-  const postReadTime = estimateReadingTime(story.body);
+  const postReadTime = story.readTime || estimateReadingTime(story.body);
   const postExcerpt = getStoryExcerpt(story, excerptLimit);
   const hasCover = Boolean(story.coverImageURL?.trim());
   const authorId = story.createdBy?._id ? String(story.createdBy._id) : null;

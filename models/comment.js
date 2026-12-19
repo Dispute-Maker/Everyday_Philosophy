@@ -35,6 +35,7 @@ const commentSchema = new Schema(
 
 commentSchema.index({ blogId: 1, createdAt: 1 });
 commentSchema.index({ blogId: 1, parentCommentId: 1, createdAt: 1 });
+commentSchema.index({ createdBy: 1, createdAt: -1 });
 
 const MongooseComment = model("comment", commentSchema);
 
@@ -50,12 +51,15 @@ function populateComment(doc) {
           _id: author._id,
           fullName: author.fullName,
           penName: typeof author.penName === "string" ? author.penName : "",
+          preferredAuthorIdentity:
+            author.preferredAuthorIdentity === "pen" ? "pen" : "real",
           profileImageURL: author.profileImageURL || "/images/default.png",
           isEditorialAccount: Boolean(author.isEditorialAccount),
         }
       : {
-          fullName: "Unknown User",
+          fullName: "Former Writer",
           penName: "",
+          preferredAuthorIdentity: "real",
           profileImageURL: "/images/default.png",
           isEditorialAccount: false,
         },
@@ -72,10 +76,12 @@ const Comment = {
     };
     if (isDbConnected()) {
       const created = await MongooseComment.create(payload);
-      return MongooseComment.findById(created._id).populate(
-        "createdBy",
-        "fullName penName profileImageURL isEditorialAccount"
-      );
+      return MongooseComment.findById(created._id)
+        .populate(
+          "createdBy",
+          "fullName penName preferredAuthorIdentity profileImageURL isEditorialAccount"
+        )
+        .lean();
     }
     const doc = {
       _id: generateId(),
@@ -92,13 +98,34 @@ const Comment = {
     if (!id) return null;
     if (isDbConnected()) {
       if (!mongoose.isValidObjectId(id)) return null;
-      return MongooseComment.findById(id).populate(
-        "createdBy",
-        "fullName penName profileImageURL isEditorialAccount"
-      );
+      return MongooseComment.findById(id)
+        .populate(
+          "createdBy",
+          "fullName penName preferredAuthorIdentity profileImageURL isEditorialAccount"
+        )
+        .lean();
     }
     const found = memoryStore.comments.find((c) => String(c._id) === String(id));
     return found ? populateComment(found) : null;
+  },
+
+  async findByIds(ids) {
+    if (!Array.isArray(ids) || ids.length === 0) return [];
+    const normalized = ids.map((id) => String(id));
+    if (isDbConnected()) {
+      const validIds = normalized.filter((id) => mongoose.isValidObjectId(id));
+      if (validIds.length === 0) return [];
+      return MongooseComment.find({ _id: { $in: validIds } })
+        .populate(
+          "createdBy",
+          "fullName penName preferredAuthorIdentity profileImageURL isEditorialAccount"
+        )
+        .lean();
+    }
+    const idSet = new Set(normalized);
+    return memoryStore.comments
+      .filter((c) => idSet.has(String(c._id)))
+      .map(populateComment);
   },
 
   async updateContent(commentId, content) {
@@ -111,8 +138,13 @@ const Comment = {
       return MongooseComment.findByIdAndUpdate(
         commentId,
         { $set: { content: trimmed } },
-        { new: true, runValidators: true }
-      ).populate("createdBy", "fullName penName profileImageURL isEditorialAccount");
+        { returnDocument: "after", runValidators: true }
+      )
+        .populate(
+          "createdBy",
+          "fullName penName preferredAuthorIdentity profileImageURL isEditorialAccount"
+        )
+        .lean();
     }
 
     const found = memoryStore.comments.find((c) => String(c._id) === String(commentId));
@@ -134,7 +166,12 @@ const Comment = {
           sort() {
             return this;
           },
-          populate: async () => [],
+          populate() {
+            return this;
+          },
+          lean() {
+            return this;
+          },
           then: (resolve, reject) => Promise.resolve([]).then(resolve, reject),
         };
       }
@@ -146,6 +183,7 @@ const Comment = {
         return String(c[k]) === String(v);
       })
     );
+    let shouldPopulate = false;
     const chain = {
       sort(sortSpec) {
         if (sortSpec && sortSpec.createdAt) {
@@ -157,8 +195,17 @@ const Comment = {
         }
         return chain;
       },
-      populate: async () => matched.map(populateComment),
-      then: (resolve, reject) => Promise.resolve(matched).then(resolve, reject),
+      populate() {
+        shouldPopulate = true;
+        return chain;
+      },
+      lean() {
+        return chain;
+      },
+      then: (resolve, reject) =>
+        Promise.resolve(
+          shouldPopulate ? matched.map(populateComment) : matched
+        ).then(resolve, reject),
     };
     return chain;
   },
@@ -204,7 +251,10 @@ const Comment = {
         .sort({ createdAt: -1 })
         .limit(60)
         .populate("blogId", "title topic topicSlug status")
-        .populate("createdBy", "fullName penName profileImageURL isEditorialAccount")
+        .populate(
+          "createdBy",
+          "fullName penName preferredAuthorIdentity profileImageURL isEditorialAccount"
+        )
         .lean();
 
       return docs

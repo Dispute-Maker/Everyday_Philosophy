@@ -10,6 +10,7 @@ const {
   ensureDatabaseConnection,
   isDatabaseUnavailableError,
   DatabaseUnavailableError,
+  isProductionEnv,
 } = require("./services/database");
 const apiRoute = require("./routes/api");
 const userRoute = require("./routes/user");
@@ -22,24 +23,12 @@ const { getClearCookieOptions } = require("./services/authentication");
 const { expectsJsonResponse } = require("./services/storyHelpers");
 
 const PORT = process.env.PORT || 3000;
-const IS_PRODUCTION = process.env.NODE_ENV === "production";
+const IS_PRODUCTION = isProductionEnv();
 
-function shouldAwaitSeedForRequest(req) {
-  if (req.method !== "GET") return false;
-  const reqPath = req.originalUrl || req.path || "";
-  return (
-    reqPath.startsWith("/api/posts") ||
-    reqPath.startsWith("/api/users") ||
-    reqPath.startsWith("/api/me/")
-  );
-}
-
-function createDatabaseMiddleware({ waitForSeed = false } = {}) {
+function createDatabaseMiddleware() {
   return async function ensureDbReady(req, res, next) {
     try {
-      await ensureDatabaseConnection({
-        waitForSeed: waitForSeed || shouldAwaitSeedForRequest(req),
-      });
+      await ensureDatabaseConnection();
       return next();
     } catch (err) {
       if (isDatabaseUnavailableError(err)) {
@@ -179,6 +168,20 @@ function createApp() {
     }
   });
   app.use("/uploads", appErrorHandler);
+
+  // Serve favicon directly to avoid slow 404 requests from browsers
+  app.get("/favicon.ico", (req, res) => {
+    const iconPath = path.resolve(
+      "./public/images/editorial/everyday-philosophy-mark.svg"
+    );
+    res.setHeader("Content-Type", "image/svg+xml");
+    res.setHeader("Cache-Control", "public, max-age=86400");
+    return res.sendFile(iconPath, (err) => {
+      if (err && !res.headersSent) {
+        res.status(204).end();
+      }
+    });
+  });
 
   // Serve static public assets (illustrations, default avatar, favicon) without auto-serving index.html
   app.use(

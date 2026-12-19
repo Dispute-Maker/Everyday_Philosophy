@@ -21,7 +21,12 @@ if (!globalThis[CACHE_KEY]) {
 const cache = globalThis[CACHE_KEY];
 
 function isProductionEnv() {
-  return process.env.NODE_ENV === "production";
+  return (
+    process.env.NODE_ENV === "production" ||
+    process.env.VERCEL === "1" ||
+    process.env.VERCEL_ENV === "production" ||
+    process.env.VERCEL_ENV === "preview"
+  );
 }
 
 function normalizeMongoUri(raw) {
@@ -224,9 +229,6 @@ async function ensureDatabaseConnection({ waitForSeed = false } = {}) {
 
   if (mongoose.connection.readyState === 1) {
     cache.conn = mongoose.connection;
-    if (waitForSeed) {
-      await ensureBootstrapSeed({ awaitResult: true });
-    }
     return {
       mode: "mongodb",
       connection: mongoose.connection,
@@ -249,7 +251,9 @@ async function ensureDatabaseConnection({ waitForSeed = false } = {}) {
         "[Everyday Philosophy] MONGO_URL not set — running with local file-backed persistence (.data/store.json)."
       );
     }
-    await ensureBootstrapSeed({ awaitResult: waitForSeed });
+    if (process.env.SKIP_EDITORIAL_SEED !== "true" && !cache.seeded) {
+      await ensureBootstrapSeed({ awaitResult: true });
+    }
     return { mode: "memory", connection: null };
   }
 
@@ -276,7 +280,6 @@ async function ensureDatabaseConnection({ waitForSeed = false } = {}) {
 
   try {
     const connection = await cache.promise;
-    await ensureBootstrapSeed({ awaitResult: waitForSeed });
     return { mode: "mongodb", connection };
   } catch (err) {
     cache.conn = null;
@@ -305,7 +308,9 @@ async function ensureDatabaseConnection({ waitForSeed = false } = {}) {
         );
       }
     }
-    await ensureBootstrapSeed({ awaitResult: waitForSeed });
+    if (process.env.SKIP_EDITORIAL_SEED !== "true" && !cache.seeded) {
+      await ensureBootstrapSeed({ awaitResult: true });
+    }
     return { mode: "memory", connection: null };
   }
 }

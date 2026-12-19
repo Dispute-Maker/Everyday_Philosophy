@@ -66,11 +66,11 @@ export function ArticlePage() {
 
   const refreshComments = useCallback(async () => {
     if (!id) return;
-    const data = await api.getPost(id);
+    const data = await api.getComments(id);
     setComments(data.comments);
-    setCommentCount(data.commentCount);
+    setCommentCount(data.totalCount);
     setPost((prev) =>
-      prev ? { ...prev, commentCount: data.commentCount } : prev
+      prev ? { ...prev, commentCount: data.totalCount } : prev
     );
   }, [id]);
 

@@ -317,38 +317,39 @@ const User = {
         : "/images/editorial/everyday-philosophy-mark.svg";
 
     if (isDbConnected()) {
-      let existing = await MongooseUser.findOne({ email: normalizedEmail });
-      if (existing) {
-        let changed = false;
-        if (!existing.isEditorialAccount) {
-          existing.isEditorialAccount = true;
-          changed = true;
-        }
-        if (existing.profileImageURL !== avatar) {
-          existing.profileImageURL = avatar;
-          changed = true;
-        }
-        if (cleanBio && existing.bio !== cleanBio) {
-          existing.bio = cleanBio;
-          changed = true;
-        }
-        if (changed) {
-          await existing.save();
-        }
-        return stripSensitiveFields(existing);
+      const existing = await MongooseUser.findOneAndUpdate(
+        { email: normalizedEmail },
+        {
+          $setOnInsert: {
+            fullName: cleanName,
+            penName: "",
+            preferredAuthorIdentity: "real",
+            email: normalizedEmail,
+            password: randomBytes(32).toString("hex"),
+            salt: "",
+            profileImageURL: avatar,
+            bio: cleanBio,
+            role: "USER",
+            isEditorialAccount: true,
+          },
+        },
+        { upsert: true, returnDocument: "after", select: "-password -salt" }
+      ).lean();
+
+      if (existing && (!existing.isEditorialAccount || existing.profileImageURL !== avatar || (cleanBio && existing.bio !== cleanBio))) {
+        const patch = {
+          isEditorialAccount: true,
+          profileImageURL: avatar,
+        };
+        if (cleanBio) patch.bio = cleanBio;
+        const patched = await MongooseUser.findByIdAndUpdate(
+          existing._id,
+          { $set: patch },
+          { returnDocument: "after", select: "-password -salt" }
+        ).lean();
+        return stripSensitiveFields(patched || existing);
       }
-      const created = await MongooseUser.create({
-        fullName: cleanName,
-        penName: "",
-        preferredAuthorIdentity: "real",
-        email: normalizedEmail,
-        password: randomBytes(32).toString("hex"),
-        profileImageURL: avatar,
-        bio: cleanBio,
-        role: "USER",
-        isEditorialAccount: true,
-      });
-      return stripSensitiveFields(created);
+      return stripSensitiveFields(existing);
     }
 
     const existingMemory = memoryStore.users.find(
@@ -448,7 +449,7 @@ const User = {
     if (isDbConnected()) {
       if (!mongoose.isValidObjectId(id)) return null;
       return MongooseUser.findByIdAndUpdate(id, safeUpdates, {
-        new: true,
+        returnDocument: "after",
         runValidators: true,
         select: "-password -salt",
       });
@@ -565,7 +566,7 @@ const User = {
         : { $pull: { bookmarks: targetBlogId } };
 
       const updated = await MongooseUser.findByIdAndUpdate(userId, updateOp, {
-        new: true,
+        returnDocument: "after",
         select: "bookmarks",
       }).lean();
 

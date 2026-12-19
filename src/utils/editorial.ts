@@ -207,13 +207,16 @@ export function getMonogram(title?: string): string {
 export function getPostAuthorDisplayName(
   story: Pick<PostSummary, "displayAuthorName" | "createdBy">
 ): string {
-  if (story.createdBy?.fullName && story.createdBy.fullName.trim()) {
-    return story.createdBy.fullName.trim();
-  }
   if (story.displayAuthorName && story.displayAuthorName.trim()) {
     return story.displayAuthorName.trim();
   }
-  return "Everyday Philosophy Writer";
+  if (story.createdBy?.displayAuthorName && story.createdBy.displayAuthorName.trim()) {
+    return story.createdBy.displayAuthorName.trim();
+  }
+  if (story.createdBy?.fullName && story.createdBy.fullName.trim()) {
+    return story.createdBy.fullName.trim();
+  }
+  return "Former Writer";
 }
 
 export interface ProseBlock {

@@ -175,6 +175,12 @@ export const api = {
     );
   },
 
+  getComments(postId: string) {
+    return request<{ comments: CommentItem[]; totalCount: number }>(
+      `/api/posts/${encodeURIComponent(postId)}/comments`
+    );
+  },
+
   postComment(postId: string, content: string, parentCommentId?: string | null) {
     return request<{ comment: CommentItem }>(
       `/api/posts/${encodeURIComponent(postId)}/comments`,
@@ -236,6 +242,8 @@ export const api = {
       author: {
         _id: string;
         fullName: string;
+        penName?: string;
+        preferredAuthorIdentity?: "real" | "pen";
         displayAuthorName: string;
         bio: string;
         profileImageURL: string;

@@ -258,13 +258,52 @@ function expectsJsonResponse(req) {
   );
 }
 
-function resolveAuthorDisplayName(createdBy) {
+function resolveAuthorDisplayName(createdBy, authorIdentity) {
   if (!createdBy || typeof createdBy !== "object") {
-    return "Everyday Philosophy Writer";
+    return "Former Writer";
   }
+  const cleanPenName =
+    typeof createdBy.penName === "string" ? createdBy.penName.trim() : "";
   const fullName =
     typeof createdBy.fullName === "string" ? createdBy.fullName.trim() : "";
-  return fullName || "Everyday Philosophy Writer";
+  const preferred =
+    authorIdentity === "pen" || authorIdentity === "real"
+      ? authorIdentity
+      : createdBy.preferredAuthorIdentity === "pen"
+        ? "pen"
+        : "real";
+  if (preferred === "pen" && cleanPenName) {
+    return cleanPenName;
+  }
+  return fullName || cleanPenName || "Former Writer";
+}
+
+function deriveExcerptFromBody(body, maxLen = 260) {
+  if (typeof body !== "string" || !body.trim()) return "";
+  const normalized = body
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(
+      (line) =>
+        line && !/^#{1,4}\s+/.test(line) && !/^(\*\s*\*\s*\*|-{3,})$/.test(line)
+    )
+    .map((line) => line.replace(/^>\s*/, ""))
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!normalized) return "";
+  if (normalized.length <= maxLen) return normalized;
+  const clipped = normalized.slice(0, maxLen);
+  const lastSpace = clipped.lastIndexOf(" ");
+  return `${(lastSpace > maxLen * 0.6 ? clipped.slice(0, lastSpace) : clipped).trim()}…`;
+}
+
+function estimateReadTimeLabel(body) {
+  if (typeof body !== "string") return null;
+  const words = body.trim().split(/\s+/).filter(Boolean).length;
+  if (words === 0) return null;
+  return `${Math.max(1, Math.ceil(words / 200))} min read`;
 }
 
 function decorateStory(
@@ -313,30 +352,42 @@ function decorateStory(
   const isEditorial = Boolean(
     plain.isEditorial || (plain.createdBy && plain.createdBy.isEditorialAccount)
   );
-  const excerpt =
+  const rawExcerpt =
     typeof plain.excerpt === "string" ? plain.excerpt.trim() : "";
+  const excerpt = rawExcerpt || deriveExcerptFromBody(plain.body, 260);
+  const readTime =
+    typeof plain.readTime === "string" && plain.readTime.trim()
+      ? plain.readTime.trim()
+      : estimateReadTimeLabel(plain.body);
   const coverImageAlt =
     typeof plain.coverImageAlt === "string" ? plain.coverImageAlt.trim() : "";
   const coverImageURL = sanitizeMediaUrl(plain.coverImageURL, "");
 
   const authorIdentity = plain.authorIdentity === "pen" ? "pen" : "real";
-  let displayAuthorName = "Everyday Philosophy Writer";
+  let displayAuthorName = "Former Writer";
 
   if (
     plain.createdBy &&
     typeof plain.createdBy === "object" &&
     plain.createdBy._bsontype !== "ObjectId" &&
-    typeof plain.createdBy.fullName === "string"
+    (typeof plain.createdBy.fullName === "string" ||
+      typeof plain.createdBy.penName === "string")
   ) {
     const cleanPenName =
       typeof plain.createdBy.penName === "string"
         ? plain.createdBy.penName.trim()
         : "";
+    const preferredAuthorIdentity =
+      plain.createdBy.preferredAuthorIdentity === "pen" ? "pen" : "real";
     displayAuthorName = resolveAuthorDisplayName(plain.createdBy, authorIdentity);
     plain.createdBy = {
       _id: plain.createdBy._id ? String(plain.createdBy._id) : null,
-      fullName: plain.createdBy.fullName,
+      fullName:
+        typeof plain.createdBy.fullName === "string" && plain.createdBy.fullName.trim()
+          ? plain.createdBy.fullName.trim()
+          : cleanPenName || "Former Writer",
       penName: cleanPenName,
+      preferredAuthorIdentity,
       displayAuthorName,
       bio: typeof plain.createdBy.bio === "string" ? plain.createdBy.bio : "",
       profileImageURL: sanitizeMediaUrl(
@@ -344,6 +395,17 @@ function decorateStory(
         "/images/default.png"
       ),
       isEditorialAccount: Boolean(plain.createdBy.isEditorialAccount),
+    };
+  } else {
+    plain.createdBy = {
+      _id: null,
+      fullName: "Former Writer",
+      penName: "",
+      preferredAuthorIdentity: "real",
+      displayAuthorName: "Former Writer",
+      bio: "",
+      profileImageURL: "/images/default.png",
+      isEditorialAccount: false,
     };
   }
 
@@ -361,6 +423,7 @@ function decorateStory(
     topicSlug,
     tags,
     excerpt,
+    readTime,
     coverImageAlt,
     authorIdentity,
     displayAuthorName,
@@ -530,7 +593,7 @@ function extractAuthorDirectory(stories, limit = 6) {
           story.displayAuthorName ||
           author.displayAuthorName ||
           author.fullName ||
-          "Everyday Philosophy Writer",
+          "Former Writer",
         profileImageURL: author.profileImageURL || "/images/default.png",
         isEditorialAccount: Boolean(author.isEditorialAccount),
         storyCount: 0,
@@ -671,6 +734,7 @@ module.exports = {
   normalizeSearchQuery,
   slugifyTopic,
   resolveCanonicalTheme,
+  getCanonicalSlugsMatchingTarget,
   normalizeTopic,
   normalizeTags,
   storyMatchesTopicSlug,
@@ -679,6 +743,8 @@ module.exports = {
   isSameOriginMutation,
   expectsJsonResponse,
   resolveAuthorDisplayName,
+  deriveExcerptFromBody,
+  estimateReadTimeLabel,
   decorateStory,
   decorateStories,
   sortByNewest,

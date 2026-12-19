@@ -195,7 +195,9 @@ export function CommentThread({
 
   async function handleShareComment(comment: CommentItem) {
     const commenterName =
-      comment.createdBy?.fullName || "Everyday Philosophy Reader";
+      comment.createdBy?.displayAuthorName ||
+      comment.createdBy?.fullName ||
+      "Former Writer";
     const outcome = await copyOrSharePost(
       `/blog/${postId}#comment-${comment._id}`,
       `Comment by ${commenterName}`
@@ -424,7 +426,9 @@ export function CommentThread({
           <div className="comments-list">
             {visibleComments.map((comment) => {
               const commenterName =
-                comment.createdBy?.fullName || "Everyday Philosophy Reader";
+                comment.createdBy?.displayAuthorName ||
+                comment.createdBy?.fullName ||
+                "Former Writer";
               const commenterAvatar =
                 comment.createdBy?.profileImageURL || "/images/default.png";
               const commenterId = comment.createdBy?._id;
@@ -750,8 +754,9 @@ export function CommentThread({
                           >
                             {displayedReplies.map((reply) => {
                               const rName =
+                                reply.createdBy?.displayAuthorName ||
                                 reply.createdBy?.fullName ||
-                                "Everyday Philosophy Reader";
+                                "Former Writer";
                               const rAvatar =
                                 reply.createdBy?.profileImageURL ||
                                 "/images/default.png";

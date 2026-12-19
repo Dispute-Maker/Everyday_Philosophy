@@ -267,7 +267,8 @@ export function MyWritingsPage() {
             <div className="writings-list">
               {activeList.map((item) => {
                 const excerpt = getStoryExcerpt(item, 170);
-                const readTime = estimateReadingTime(item.body);
+                const readTime =
+                  item.readTime || estimateReadingTime(item.body);
                 const dateLabel = formatShortDate(
                   item.isDraft ? item.updatedAt || item.createdAt : item.createdAt
                 );

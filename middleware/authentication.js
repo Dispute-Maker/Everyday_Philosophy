@@ -39,7 +39,8 @@ function checkForAuthenticationCookie(cookieName) {
           createdAt: plain.createdAt || null,
         };
       } else {
-        req.user = userPayload;
+        // User no longer exists (or session references a stale/phantom ID); clear the cookie.
+        res.clearCookie(cookieName, getClearCookieOptions(req));
       }
     } catch (err) {
       if (isDatabaseUnavailableError(err)) {

@@ -36,6 +36,8 @@ import {
 interface AuthorProfileData {
   _id: string;
   fullName: string;
+  penName?: string;
+  preferredAuthorIdentity?: "real" | "pen";
   displayAuthorName: string;
   bio: string;
   profileImageURL: string;
@@ -1054,7 +1056,8 @@ export function ProfilePage() {
                   <div className="writings-list">
                     {writingsList.map((item) => {
                       const excerpt = getStoryExcerpt(item, 160);
-                      const readTime = estimateReadingTime(item.body);
+                      const readTime =
+                        item.readTime || estimateReadingTime(item.body);
                       const dateLabel = formatShortDate(
                         item.isDraft
                           ? item.updatedAt || item.createdAt

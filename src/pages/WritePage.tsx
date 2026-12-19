@@ -320,7 +320,6 @@ export function WritePage() {
       formData.set("title", trimmedTitle);
       formData.set("body", body);
       formData.set("topic", topicSlug);
-      formData.set("authorIdentity", "real");
       formData.set("coverImageAlt", coverImageAlt.trim());
       formData.set("status", intent);
       formData.set("intent", intent);
@@ -385,8 +384,7 @@ export function WritePage() {
   const backHref = isEdit ? "/user/dashboard" : "/explore";
   const selectedTheme =
     CANONICAL_THEMES.find((item) => item.slug === topicSlug) || null;
-  const displayAuthorName =
-    user?.fullName || "Everyday Philosophy Writer";
+  const displayAuthorName = user?.fullName || "Author";
   const authorAvatar = user?.profileImageURL || "/images/default.png";
   const previewBlocks = parseProseBlocks(body);
 
