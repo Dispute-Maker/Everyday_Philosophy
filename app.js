@@ -200,9 +200,7 @@ function createApp() {
 
   // Serve favicon directly to avoid slow 404 requests from browsers
   app.get("/favicon.ico", (req, res) => {
-    const iconPath = path.resolve(
-      "./public/images/editorial/everyday-philosophy-mark.svg"
-    );
+    const iconPath = path.resolve("./public/favicon.svg");
     res.setHeader("Content-Type", "image/svg+xml");
     res.setHeader("Cache-Control", "public, max-age=86400");
     return res.sendFile(iconPath, (err) => {

@@ -18,7 +18,7 @@
     },
     {
       "source": "/favicon.ico",
-      "destination": "/images/editorial/everyday-philosophy-mark.svg"
+      "destination": "/favicon.svg"
     },
     {
       "source": "/((?!api/|uploads/|assets/|images/|css/|js/|favicon\\.ico).*)",

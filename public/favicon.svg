@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 38 38" width="38" height="38" role="img" aria-label="Everyday Philosophy">
+  <rect width="38" height="38" rx="10" fill="#faf6ed" />
+  <g transform="translate(8 8) scale(0.916667)" fill="none" stroke="#192b21" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M2.75 5.75A2 2 0 0 1 4.75 3.75H9.5A2.5 2.5 0 0 1 12 6.25V19.75A2 2 0 0 0 10 17.75H4.75A2 2 0 0 1 2.75 15.75V5.75Z" />
+    <path d="M21.25 5.75A2 2 0 0 0 19.25 3.75H14.5A2.5 2.5 0 0 0 12 6.25V19.75A2 2 0 0 1 14 17.75H19.25A2 2 0 0 0 21.25 15.75V5.75Z" />
+  </g>
+</svg>
