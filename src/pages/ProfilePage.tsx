@@ -55,6 +55,7 @@ type ProfileTab =
   | "saved"
   | "upvoted"
   | "downvoted"
+  | "about"
   | "edit"
   | "settings";
 
@@ -100,6 +101,7 @@ export function ProfilePage() {
     rawTab === "saved" ||
     rawTab === "upvoted" ||
     rawTab === "downvoted" ||
+    rawTab === "about" ||
     rawTab === "edit" ||
     rawTab === "settings"
       ? rawTab
@@ -597,7 +599,7 @@ export function ProfilePage() {
 
   const effectiveTab: ProfileTab = isOwner
     ? activeTab
-    : activeTab === "posts" || activeTab === "comments"
+    : activeTab === "posts" || activeTab === "comments" || activeTab === "about"
       ? activeTab
       : "overview";
 
@@ -626,7 +628,7 @@ export function ProfilePage() {
     (currentAvatar !== "/images/default.png" && !removeAvatar) ||
     Boolean(avatarFile);
 
-  const visibleTabs: Array<{ id: ProfileTab; label: string }> = [
+  const visibleTabs: Array<{ id: ProfileTab; label: string; mobileOnly?: boolean }> = [
     { id: "overview", label: "Overview" },
     { id: "posts", label: "Posts" },
     { id: "comments", label: "Comments" },
@@ -641,10 +643,193 @@ export function ProfilePage() {
           { id: "downvoted" as const, label: "Downvoted" },
         ]
       : []),
+    { id: "about", label: "About", mobileOnly: true },
   ];
 
   const isSettingsSubpage =
     effectiveTab === "edit" || effectiveTab === "settings";
+
+  const profileBioText = author.bio?.trim()
+    ? author.bio.trim()
+    : author.isEditorialAccount
+      ? "Thoughts on life, written by people living it. Curated reflections alongside independent community writers."
+      : isOwner
+        ? "Add a line about what you reflect on."
+        : "";
+
+  const profileDetailsCard = (
+    <>
+      <section className="ep-prof-side-section ep-prof-side-section--about">
+        <h2 className="ep-prof-side-heading">About</h2>
+        {author.bio?.trim() ? (
+          <p className="ep-prof-side-bio">{author.bio.trim()}</p>
+        ) : author.isEditorialAccount ? (
+          <p className="ep-prof-side-bio">
+            Thoughts on life, written by people living it. Curated reflections
+            alongside independent community writers.
+          </p>
+        ) : isOwner ? (
+          <p className="ep-prof-side-bio ep-prof-side-bio--muted">
+            Add a line about what you reflect on.
+          </p>
+        ) : null}
+
+        <div className="ep-prof-stats-grid">
+          <div className="ep-prof-stat">
+            <span className="ep-prof-stat__value">{totalScore}</span>
+            <span className="ep-prof-stat__label">Score</span>
+          </div>
+          <div className="ep-prof-stat">
+            <span className="ep-prof-stat__value">{totalContributions}</span>
+            <span className="ep-prof-stat__label">Contributions</span>
+          </div>
+          <div className="ep-prof-stat">
+            <span className="ep-prof-stat__value">{accountAge}</span>
+            <span className="ep-prof-stat__label">Account Age</span>
+          </div>
+          <div className="ep-prof-stat">
+            <span className="ep-prof-stat__value">{activeThemesCount}</span>
+            <span className="ep-prof-stat__label">Active Themes</span>
+          </div>
+        </div>
+      </section>
+
+      {milestones.length > 0 && (
+        <section className="ep-prof-side-section">
+          <h2 className="ep-prof-side-heading">Milestones</h2>
+          <div className="ep-prof-milestones-row">
+            <div className="ep-prof-milestone-icons" aria-hidden="true">
+              <span className="ep-prof-milestone-badge ep-prof-milestone-badge--a">
+                <BookOpen size={14} />
+              </span>
+              <span className="ep-prof-milestone-badge ep-prof-milestone-badge--b">
+                <Sparkles size={14} />
+              </span>
+              <span className="ep-prof-milestone-badge ep-prof-milestone-badge--c">
+                <Award size={14} />
+              </span>
+            </div>
+            <p className="ep-prof-milestones-text">{milestones.join(", ")}</p>
+          </div>
+          <p className="ep-prof-milestones-count">
+            {milestones.length}{" "}
+            {milestones.length === 1 ? "milestone" : "milestones"} earned
+          </p>
+        </section>
+      )}
+
+      {isOwner && (
+        <section className="ep-prof-side-section">
+          <h2 className="ep-prof-side-heading">Settings</h2>
+
+          <div className="ep-prof-settings-list">
+            <div className="ep-prof-setting-row">
+              <span className="ep-prof-setting-icon" aria-hidden="true">
+                <UserCircle2 size={18} />
+              </span>
+              <div className="ep-prof-setting-copy">
+                <span className="ep-prof-setting-title">Profile</span>
+                <span className="ep-prof-setting-desc">
+                  Photo, display name &amp; bio
+                </span>
+              </div>
+              <button
+                type="button"
+                className="ep-prof-update-pill"
+                onClick={() => setTab("edit")}
+              >
+                Update
+              </button>
+            </div>
+
+            <div className="ep-prof-setting-row">
+              <span className="ep-prof-setting-icon" aria-hidden="true">
+                <FileText size={18} />
+              </span>
+              <div className="ep-prof-setting-copy">
+                <span className="ep-prof-setting-title">
+                  Writings &amp; Drafts
+                </span>
+                <span className="ep-prof-setting-desc">
+                  Published essays &amp; drafts
+                </span>
+              </div>
+              <button
+                type="button"
+                className="ep-prof-update-pill"
+                onClick={() => setTab("writings")}
+              >
+                Update
+              </button>
+            </div>
+
+            <div className="ep-prof-setting-row">
+              <span className="ep-prof-setting-icon" aria-hidden="true">
+                <Lock size={17} />
+              </span>
+              <div className="ep-prof-setting-copy">
+                <span className="ep-prof-setting-title">
+                  Account &amp; Security
+                </span>
+                <span className="ep-prof-setting-desc">
+                  Password, email &amp; session
+                </span>
+              </div>
+              <button
+                type="button"
+                className="ep-prof-update-pill"
+                onClick={() => setTab("settings")}
+              >
+                Update
+              </button>
+            </div>
+
+            {user?.role === "ADMIN" && (
+              <div className="ep-prof-setting-row">
+                <span className="ep-prof-setting-icon" aria-hidden="true">
+                  <Shield size={17} />
+                </span>
+                <div className="ep-prof-setting-copy">
+                  <span className="ep-prof-setting-title">Moderation</span>
+                  <span className="ep-prof-setting-desc">
+                    Review reported posts &amp; comments
+                  </span>
+                </div>
+                <Link className="ep-prof-update-pill" to="/admin/moderation">
+                  Open
+                </Link>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      <section className="ep-prof-side-section">
+        <h2 className="ep-prof-side-heading">Shortcuts</h2>
+        <div className="ep-prof-side-links">
+          {isOwner ? (
+            <>
+              <Link className="ep-prof-side-chip" to="/blog/add-new">
+                <Plus size={14} aria-hidden="true" />
+                <span>Write New Essay</span>
+              </Link>
+              <button
+                type="button"
+                className="ep-prof-side-chip"
+                onClick={() => void handleSignOut()}
+              >
+                <span>Sign Out</span>
+              </button>
+            </>
+          ) : (
+            <Link className="ep-prof-side-chip" to="/explore">
+              <span>Explore All Writings</span>
+            </Link>
+          )}
+        </div>
+      </section>
+    </>
+  );
 
   return (
     <main className="ep-prof-page" id="main-content">
@@ -656,6 +841,8 @@ export function ProfilePage() {
               className="ep-prof-hero"
               aria-labelledby="author-profile-heading"
             >
+              <div className="ep-prof-mobile-banner" aria-hidden="true" />
+
               <div className="ep-prof-identity-row">
                 <div className="ep-prof-identity-left">
                   <div className="ep-prof-avatar-wrap">
@@ -696,16 +883,25 @@ export function ProfilePage() {
                 <div className="ep-prof-header-actions">
                   {isOwner ? (
                     <>
+                      <button
+                        type="button"
+                        className={`ep-prof-edit-pill ep-prof-mobile-only-inline ${
+                          effectiveTab === "edit" ? "is-active" : ""
+                        }`}
+                        onClick={() => setTab("edit")}
+                      >
+                        Edit
+                      </button>
                       <Link
                         className="ep-prof-create-pill"
                         to="/blog/add-new"
                       >
-                        <Plus size={16} aria-hidden="true" />
+                        <Plus size={15} aria-hidden="true" />
                         <span>Create</span>
                       </Link>
                       <button
                         type="button"
-                        className={`ep-prof-icon-btn ${
+                        className={`ep-prof-icon-btn ep-prof-desktop-only-inline ${
                           effectiveTab === "edit" ? "is-active" : ""
                         }`}
                         onClick={() => setTab("edit")}
@@ -741,6 +937,93 @@ export function ProfilePage() {
                   )}
                 </div>
               </div>
+
+              {/* Compact Mobile Identity Summary (Bio, Milestones & 4-Col Stats Strip) */}
+              <div className="ep-prof-mobile-summary">
+                <div className="ep-prof-mobile-name">{displayName}</div>
+                <p className="ep-prof-mobile-subline">
+                  <span>{handleSubline}</span>
+                  {memberSince && (
+                    <>
+                      <span aria-hidden="true">&middot;</span>
+                      <span>Joined {memberSince}</span>
+                    </>
+                  )}
+                </p>
+
+                {profileBioText && (
+                  <p
+                    className={`ep-prof-mobile-bio${
+                      !author.bio?.trim() && !author.isEditorialAccount
+                        ? " is-muted"
+                        : ""
+                    }`}
+                  >
+                    {profileBioText}
+                  </p>
+                )}
+
+                {milestones.length > 0 && (
+                  <button
+                    type="button"
+                    className="ep-prof-mobile-milestones"
+                    onClick={() => setTab("about")}
+                  >
+                    <span className="ep-prof-milestone-icons" aria-hidden="true">
+                      <span className="ep-prof-milestone-badge ep-prof-milestone-badge--a">
+                        <BookOpen size={11} />
+                      </span>
+                      <span className="ep-prof-milestone-badge ep-prof-milestone-badge--b">
+                        <Sparkles size={11} />
+                      </span>
+                      <span className="ep-prof-milestone-badge ep-prof-milestone-badge--c">
+                        <Award size={11} />
+                      </span>
+                    </span>
+                    <span className="ep-prof-mobile-milestones__label">
+                      {milestones.length}{" "}
+                      {milestones.length === 1 ? "milestone" : "milestones"}
+                    </span>
+                    <span
+                      className="ep-prof-mobile-milestones__chev"
+                      aria-hidden="true"
+                    >
+                      &rsaquo;
+                    </span>
+                  </button>
+                )}
+
+                <div className="ep-prof-mobile-stats" role="list">
+                  <div className="ep-prof-mobile-stat" role="listitem">
+                    <span className="ep-prof-mobile-stat__value">
+                      {totalScore}
+                    </span>
+                    <span className="ep-prof-mobile-stat__label">Score</span>
+                  </div>
+                  <div className="ep-prof-mobile-stat" role="listitem">
+                    <span className="ep-prof-mobile-stat__value">
+                      {totalContributions}
+                    </span>
+                    <span className="ep-prof-mobile-stat__label">
+                      Contributions
+                    </span>
+                  </div>
+                  <div className="ep-prof-mobile-stat" role="listitem">
+                    <span className="ep-prof-mobile-stat__value">
+                      {accountAge}
+                    </span>
+                    <span className="ep-prof-mobile-stat__label">
+                      Account Age
+                    </span>
+                  </div>
+                  <div className="ep-prof-mobile-stat" role="listitem">
+                    <span className="ep-prof-mobile-stat__value">
+                      {activeThemesCount}
+                    </span>
+                    <span className="ep-prof-mobile-stat__label">Themes</span>
+                  </div>
+                </div>
+              </div>
             </header>
 
             {/* Navigation Tabs Strip */}
@@ -749,9 +1032,9 @@ export function ProfilePage() {
                 <button
                   key={tab.id}
                   type="button"
-                  className={`ep-prof-tab ${
-                    effectiveTab === tab.id ? "is-active" : ""
-                  }`}
+                  className={`ep-prof-tab${
+                    tab.mobileOnly ? " ep-prof-tab--mobile-only" : ""
+                  }${effectiveTab === tab.id ? " is-active" : ""}`}
                   onClick={() => setTab(tab.id)}
                 >
                   {tab.label}
@@ -1289,6 +1572,11 @@ export function ProfilePage() {
               </div>
             )}
 
+            {/* MOBILE ABOUT TAB */}
+            {effectiveTab === "about" && (
+              <div className="ep-prof-about-tab">{profileDetailsCard}</div>
+            )}
+
             {/* EDIT PROFILE VIEW */}
             {effectiveTab === "edit" && isOwner && (
               <div className="ep-edit-wrap">
@@ -1618,203 +1906,7 @@ export function ProfilePage() {
 
           {/* RIGHT SIDEBAR CARD */}
           <aside className="ep-prof-sidebar" aria-label="Profile details">
-            <div className="ep-prof-sidebar-card">
-              <section className="ep-prof-side-section">
-                <h2 className="ep-prof-side-heading">About</h2>
-                {author.bio?.trim() ? (
-                  <p className="ep-prof-side-bio">{author.bio.trim()}</p>
-                ) : author.isEditorialAccount ? (
-                  <p className="ep-prof-side-bio">
-                    Thoughts on life, written by people living it. Curated
-                    reflections alongside independent community writers.
-                  </p>
-                ) : isOwner ? (
-                  <p className="ep-prof-side-bio ep-prof-side-bio--muted">
-                    Add a line about what you reflect on.
-                  </p>
-                ) : null}
-
-                <div className="ep-prof-stats-grid">
-                  <div className="ep-prof-stat">
-                    <span className="ep-prof-stat__value">{totalScore}</span>
-                    <span className="ep-prof-stat__label">Score</span>
-                  </div>
-                  <div className="ep-prof-stat">
-                    <span className="ep-prof-stat__value">
-                      {totalContributions}
-                    </span>
-                    <span className="ep-prof-stat__label">Contributions</span>
-                  </div>
-                  <div className="ep-prof-stat">
-                    <span className="ep-prof-stat__value">{accountAge}</span>
-                    <span className="ep-prof-stat__label">Account Age</span>
-                  </div>
-                  <div className="ep-prof-stat">
-                    <span className="ep-prof-stat__value">
-                      {activeThemesCount}
-                    </span>
-                    <span className="ep-prof-stat__label">Active Themes</span>
-                  </div>
-                </div>
-              </section>
-
-              {milestones.length > 0 && (
-                <section className="ep-prof-side-section">
-                  <h2 className="ep-prof-side-heading">Milestones</h2>
-                  <div className="ep-prof-milestones-row">
-                    <div className="ep-prof-milestone-icons" aria-hidden="true">
-                      <span className="ep-prof-milestone-badge ep-prof-milestone-badge--a">
-                        <BookOpen size={14} />
-                      </span>
-                      <span className="ep-prof-milestone-badge ep-prof-milestone-badge--b">
-                        <Sparkles size={14} />
-                      </span>
-                      <span className="ep-prof-milestone-badge ep-prof-milestone-badge--c">
-                        <Award size={14} />
-                      </span>
-                    </div>
-                    <p className="ep-prof-milestones-text">
-                      {milestones.join(", ")}
-                    </p>
-                  </div>
-                  <p className="ep-prof-milestones-count">
-                    {milestones.length}{" "}
-                    {milestones.length === 1 ? "milestone" : "milestones"} earned
-                  </p>
-                </section>
-              )}
-
-              {isOwner && (
-                <section className="ep-prof-side-section">
-                  <h2 className="ep-prof-side-heading">Settings</h2>
-
-                  <div className="ep-prof-settings-list">
-                    <div className="ep-prof-setting-row">
-                      <span
-                        className="ep-prof-setting-icon"
-                        aria-hidden="true"
-                      >
-                        <UserCircle2 size={18} />
-                      </span>
-                      <div className="ep-prof-setting-copy">
-                        <span className="ep-prof-setting-title">Profile</span>
-                        <span className="ep-prof-setting-desc">
-                          Photo, display name &amp; bio
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        className="ep-prof-update-pill"
-                        onClick={() => setTab("edit")}
-                      >
-                        Update
-                      </button>
-                    </div>
-
-                    <div className="ep-prof-setting-row">
-                      <span
-                        className="ep-prof-setting-icon"
-                        aria-hidden="true"
-                      >
-                        <FileText size={18} />
-                      </span>
-                      <div className="ep-prof-setting-copy">
-                        <span className="ep-prof-setting-title">
-                          Writings &amp; Drafts
-                        </span>
-                        <span className="ep-prof-setting-desc">
-                          Published essays &amp; drafts
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        className="ep-prof-update-pill"
-                        onClick={() => setTab("writings")}
-                      >
-                        Update
-                      </button>
-                    </div>
-
-                    <div className="ep-prof-setting-row">
-                      <span
-                        className="ep-prof-setting-icon"
-                        aria-hidden="true"
-                      >
-                        <Lock size={17} />
-                      </span>
-                      <div className="ep-prof-setting-copy">
-                        <span className="ep-prof-setting-title">
-                          Account &amp; Security
-                        </span>
-                        <span className="ep-prof-setting-desc">
-                          Password, email &amp; session
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        className="ep-prof-update-pill"
-                        onClick={() => setTab("settings")}
-                      >
-                        Update
-                      </button>
-                    </div>
-
-                    {user?.role === "ADMIN" && (
-                      <div className="ep-prof-setting-row">
-                        <span
-                          className="ep-prof-setting-icon"
-                          aria-hidden="true"
-                        >
-                          <Shield size={17} />
-                        </span>
-                        <div className="ep-prof-setting-copy">
-                          <span className="ep-prof-setting-title">
-                            Moderation
-                          </span>
-                          <span className="ep-prof-setting-desc">
-                            Review reported posts &amp; comments
-                          </span>
-                        </div>
-                        <Link
-                          className="ep-prof-update-pill"
-                          to="/admin/moderation"
-                        >
-                          Open
-                        </Link>
-                      </div>
-                    )}
-                  </div>
-                </section>
-              )}
-
-              <section className="ep-prof-side-section">
-                <h2 className="ep-prof-side-heading">Shortcuts</h2>
-                <div className="ep-prof-side-links">
-                  {isOwner ? (
-                    <>
-                      <Link
-                        className="ep-prof-side-chip"
-                        to="/blog/add-new"
-                      >
-                        <Plus size={14} aria-hidden="true" />
-                        <span>Write New Essay</span>
-                      </Link>
-                      <button
-                        type="button"
-                        className="ep-prof-side-chip"
-                        onClick={() => void handleSignOut()}
-                      >
-                        <span>Sign Out</span>
-                      </button>
-                    </>
-                  ) : (
-                    <Link className="ep-prof-side-chip" to="/explore">
-                      <span>Explore All Writings</span>
-                    </Link>
-                  )}
-                </div>
-              </section>
-            </div>
+            <div className="ep-prof-sidebar-card">{profileDetailsCard}</div>
           </aside>
         </div>
       </div>

@@ -3807,6 +3807,43 @@ body.home-poster-page .site-header.ep-navbar,
   color: var(--color-primary-contrast);
 }
 
+/* Mobile-only profile helpers (hidden on desktop) */
+.ep-prof-mobile-banner,
+.ep-prof-mobile-summary,
+.ep-prof-mobile-only-inline,
+.ep-prof-tab--mobile-only,
+.ep-prof-about-tab {
+  display: none;
+}
+
+.ep-prof-edit-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 0 0.85rem;
+  border-radius: 999px;
+  border: 1px solid var(--color-border-strong);
+  background-color: transparent;
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.ep-prof-edit-pill:hover {
+  background-color: var(--color-surface-subtle);
+}
+
+.ep-prof-edit-pill.is-active {
+  background-color: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-primary-contrast);
+}
+
 /* Horizontal Pill Tabs */
 .ep-prof-tabs {
   display: flex;
@@ -6006,48 +6043,291 @@ body.home-poster-page .site-header.ep-navbar,
     padding: 0.28rem 0.68rem;
   }
 
-  /* ---- Profile Page Compact Mobile ---- */
+  /* ---- Profile Page Compact Mobile (Reference Layout) ---- */
   .ep-prof-page {
-    padding: 0.8rem 0.75rem 2rem;
+    padding: 0 0.85rem 2rem;
+  }
+
+  .ep-prof-desktop-only-inline,
+  .ep-prof-names,
+  .ep-prof-sidebar {
+    display: none;
+  }
+
+  .ep-prof-mobile-only-inline {
+    display: inline-flex;
+  }
+
+  .ep-prof-tab--mobile-only {
+    display: inline-flex;
+  }
+
+  .ep-prof-layout {
+    gap: 0;
   }
 
   .ep-prof-hero {
-    padding-bottom: 0.7rem;
+    margin-bottom: 0.4rem;
+    padding-bottom: 0;
+  }
+
+  .ep-prof-mobile-banner {
+    display: block;
+    height: 34px;
+    margin: 0 -0.85rem -24px;
+    background: linear-gradient(125deg, #264234 0%, #345946 58%, #20372b 100%);
+    border-bottom: 1px solid rgba(250, 246, 237, 0.14);
+  }
+
+  [data-theme="dark"] .ep-prof-mobile-banner {
+    background: linear-gradient(125deg, #1b2f25 0%, #244032 58%, #15241c 100%);
+  }
+
+  .ep-prof-identity-row {
+    position: relative;
+    z-index: 2;
+    flex-wrap: nowrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 0.6rem;
+    padding: 0;
+  }
+
+  .ep-prof-identity-left {
+    flex: 0 0 auto;
+    gap: 0;
   }
 
   .ep-prof-avatar-wrap {
-    width: 56px;
-    height: 56px;
+    width: 68px;
+    height: 68px;
+    border-width: 3px;
+    border-color: var(--color-bg, #faf6ed);
+    box-shadow: 0 2px 8px rgba(20, 34, 26, 0.14);
   }
 
-  .ep-prof-display-name {
-    font-size: 1.25rem;
+  .ep-prof-header-actions {
+    width: auto;
+    justify-content: flex-end;
+    gap: 0.4rem;
+    padding-bottom: 0.18rem;
   }
 
-  .ep-prof-subline {
+  .ep-prof-edit-pill {
+    min-height: 32px;
+    padding: 0 0.85rem;
+    font-size: 0.78rem;
+    background-color: var(--color-surface);
+  }
+
+  .ep-prof-create-pill {
+    min-height: 32px;
+    padding: 0 0.85rem;
+    font-size: 0.78rem;
+    gap: 0.25rem;
+    background-color: #264234;
+    border-color: #264234;
+    color: #faf6ed;
+  }
+
+  .ep-prof-create-pill:hover {
+    background-color: #1c3227;
+    border-color: #1c3227;
+    color: #faf6ed;
+  }
+
+  [data-theme="dark"] .ep-prof-create-pill {
+    background-color: #88cba8;
+    border-color: #88cba8;
+    color: #13211a;
+  }
+
+  .ep-prof-icon-btn {
+    width: 32px;
+    height: 32px;
+  }
+
+  .ep-prof-mobile-summary {
+    display: flex;
+    flex-direction: column;
+    gap: 0.16rem;
+    padding: 0.5rem 0 0.65rem;
+  }
+
+  .ep-prof-mobile-name {
+    font-family: var(--font-sans);
+    font-size: 1.24rem;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+    color: var(--color-text);
+    word-break: break-word;
+  }
+
+  .ep-prof-mobile-subline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem;
+    margin: 0;
+    font-family: var(--font-sans);
     font-size: 0.74rem;
+    line-height: 1.3;
+    color: var(--color-text-muted);
   }
 
+  .ep-prof-mobile-bio {
+    margin: 0.28rem 0 0;
+    font-family: var(--font-sans);
+    font-size: 0.82rem;
+    line-height: 1.42;
+    color: var(--color-text);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .ep-prof-mobile-bio.is-muted {
+    color: var(--color-text-muted);
+  }
+
+  .ep-prof-mobile-milestones {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.42rem;
+    align-self: flex-start;
+    margin-top: 0.25rem;
+    padding: 0.12rem 0;
+    border: 0;
+    background: transparent;
+    color: var(--color-text-secondary, var(--color-text-muted));
+    font-family: var(--font-sans);
+    font-size: 0.75rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .ep-prof-mobile-milestones .ep-prof-milestone-badge {
+    width: 20px;
+    height: 20px;
+    border-width: 1.5px;
+    border-color: var(--color-bg, #faf6ed);
+  }
+
+  .ep-prof-mobile-milestones .ep-prof-milestone-badge + .ep-prof-milestone-badge {
+    margin-left: -6px;
+  }
+
+  .ep-prof-mobile-milestones__chev {
+    font-size: 0.95rem;
+    line-height: 1;
+    color: var(--color-text-muted);
+  }
+
+  /* 4-column compact horizontal stats strip with subtle vertical dividers */
+  .ep-prof-mobile-stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0;
+    margin-top: 0.65rem;
+    padding: 0.15rem 0 0.1rem;
+  }
+
+  .ep-prof-mobile-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 0.06rem;
+    min-width: 0;
+    padding-inline: 0.5rem;
+  }
+
+  .ep-prof-mobile-stat:first-child {
+    padding-left: 0;
+  }
+
+  .ep-prof-mobile-stat:last-child {
+    padding-right: 0;
+  }
+
+  .ep-prof-mobile-stat + .ep-prof-mobile-stat {
+    border-left: 1px solid var(--color-border);
+  }
+
+  .ep-prof-mobile-stat__value {
+    font-family: var(--font-sans);
+    font-size: 0.94rem;
+    font-weight: 700;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-text);
+  }
+
+  .ep-prof-mobile-stat__label {
+    font-family: var(--font-sans);
+    font-size: 0.65rem;
+    line-height: 1.2;
+    color: var(--color-text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Clean Underline Tabs matching reference */
   .ep-prof-tabs {
-    margin-inline: -0.75rem;
-    padding-inline: 0.75rem;
+    margin-inline: -0.85rem;
+    padding: 0 0.85rem;
     gap: 0.1rem;
     flex-wrap: nowrap;
     overflow-x: auto;
     scrollbar-width: none;
     border-bottom: 1px solid var(--color-border);
+    margin-bottom: 0.6rem;
   }
 
   .ep-prof-tab {
-    padding: 0.45rem 0.68rem;
+    position: relative;
+    border-radius: 0;
+    padding: 0.55rem 0.72rem;
     font-size: 0.8rem;
     white-space: nowrap;
     flex-shrink: 0;
+    background: transparent;
+    color: var(--color-text-muted);
+  }
+
+  .ep-prof-tab:hover {
+    background: transparent;
+  }
+
+  .ep-prof-tab.is-active {
+    background: transparent;
+    color: var(--color-text);
+  }
+
+  .ep-prof-tab.is-active::after {
+    content: "";
+    position: absolute;
+    left: 0.45rem;
+    right: 0.45rem;
+    bottom: 0;
+    height: 2.5px;
+    border-radius: 999px;
+    background-color: #264234;
+  }
+
+  [data-theme="dark"] .ep-prof-tab.is-active::after {
+    background-color: #88cba8;
+  }
+
+  .ep-prof-filter-row {
+    margin-bottom: 0.55rem;
   }
 
   .ep-prof-feed {
     gap: 0;
-    margin-inline: -0.75rem;
+    margin-inline: -0.85rem;
     border-top: 1px solid var(--color-border);
   }
 
@@ -6057,7 +6337,7 @@ body.home-poster-page .site-header.ep-navbar,
   }
 
   .ep-prof-comment-row {
-    padding: 0.75rem 0.85rem;
+    padding: 0.72rem 0.85rem;
     border-radius: 0;
     border-left: 0;
     border-right: 0;
@@ -6066,15 +6346,58 @@ body.home-poster-page .site-header.ep-navbar,
     margin-bottom: 0;
   }
 
+  /* Compact flat About tab on mobile */
+  .ep-prof-about-tab {
+    display: block;
+    margin-inline: -0.85rem;
+    border-top: 0;
+  }
+
+  .ep-prof-about-tab .ep-prof-side-section {
+    padding: 0.85rem;
+  }
+
+  .ep-prof-about-tab .ep-prof-stats-grid {
+    display: none;
+  }
+
+  .ep-prof-about-tab .ep-prof-side-bio {
+    margin-bottom: 0;
+    font-size: 0.84rem;
+  }
+
+  .ep-prof-about-tab .ep-prof-settings-list {
+    gap: 0.65rem;
+  }
+
+  .ep-prof-about-tab .ep-prof-setting-icon {
+    width: 30px;
+    height: 30px;
+  }
+
+  .ep-prof-about-tab .ep-prof-setting-title {
+    font-size: 0.8rem;
+  }
+
+  .ep-prof-about-tab .ep-prof-setting-desc {
+    font-size: 0.71rem;
+  }
+
+  .ep-prof-about-tab .ep-prof-update-pill {
+    min-height: 26px;
+    padding: 0 0.68rem;
+    font-size: 0.72rem;
+  }
+
   .ep-prof-sidebar-card {
     padding: 0.9rem;
     border-radius: 14px;
   }
 
-  /* Put profile stats into a compact 3-column horizontal strip */
+  /* Ensure 4-item stats grid stays balanced if shown outside mobile About tab */
   .ep-prof-stats-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0.55rem;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.5rem;
   }
 
   .ep-prof-stat__value {
@@ -6082,7 +6405,7 @@ body.home-poster-page .site-header.ep-navbar,
   }
 
   .ep-prof-stat__label {
-    font-size: 0.68rem;
+    font-size: 0.66rem;
   }
 
   /* ---- Profile Banner & My Writings / Bookmarks Compact ---- */
