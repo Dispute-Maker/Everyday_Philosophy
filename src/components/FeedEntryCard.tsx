@@ -67,8 +67,8 @@ export function FeedEntryCard({
               className="ep-feed-entry__avatar"
               src={authorAvatar}
               alt={authorName}
-              width={28}
-              height={28}
+              width={32}
+              height={32}
               referrerPolicy="no-referrer"
               onError={(e) => {
                 if (!e.currentTarget.src.endsWith("/images/default.png")) {
@@ -76,57 +76,69 @@ export function FeedEntryCard({
                 }
               }}
             />
-            {authorId ? (
-              <Link
-                className="ep-feed-entry__author-name"
-                to={`/user/profile/${authorId}`}
-              >
-                {authorName}
-              </Link>
-            ) : (
-              <span className="ep-feed-entry__author-name">{authorName}</span>
-            )}
-            {isEditorial && (
-              <span className="ep-feed-entry__badge">Editorial Desk</span>
-            )}
+            <div className="ep-feed-entry__author-info">
+              <div className="ep-feed-entry__author-row">
+                {authorId ? (
+                  <Link
+                    className="ep-feed-entry__author-name"
+                    to={`/user/profile/${authorId}`}
+                  >
+                    {authorName}
+                  </Link>
+                ) : (
+                  <span className="ep-feed-entry__author-name">
+                    {authorName}
+                  </span>
+                )}
+                {isEditorial && (
+                  <span className="ep-feed-entry__badge">Editorial Desk</span>
+                )}
+              </div>
+              {(postDate || postReadTime) && (
+                <div className="ep-feed-entry__byline-meta">
+                  {postDate && (
+                    <time dateTime={new Date(story.createdAt).toISOString()}>
+                      {postDate}
+                    </time>
+                  )}
+                  {postDate && postReadTime && (
+                    <span className="story-meta__sep" aria-hidden="true">
+                      &middot;
+                    </span>
+                  )}
+                  {postReadTime && <span>{postReadTime}</span>}
+                </div>
+              )}
+            </div>
           </div>
         ) : (
           <div className="ep-feed-entry__meta">
             {isEditorial && (
               <span className="ep-feed-entry__badge">Editorial Desk</span>
             )}
+            {postDate && (
+              <time dateTime={new Date(story.createdAt).toISOString()}>
+                {postDate}
+              </time>
+            )}
+            {postDate && postReadTime && (
+              <span className="story-meta__sep" aria-hidden="true">
+                &middot;
+              </span>
+            )}
+            {postReadTime && <span>{postReadTime}</span>}
           </div>
         )}
 
-        <div className="ep-feed-entry__meta">
-          {story.topic && story.topicSlug && (
-            <>
-              <Link
-                className="story-topic-link"
-                data-topic-tone={getTopicToneKey(story.topicSlug)}
-                to={`/explore?topic=${encodeURIComponent(story.topicSlug)}`}
-              >
-                {story.topic}
-              </Link>
-              {(postDate || postReadTime) && (
-                <span className="story-meta__sep" aria-hidden="true">
-                  &middot;
-                </span>
-              )}
-            </>
-          )}
-          {postDate && (
-            <time dateTime={new Date(story.createdAt).toISOString()}>
-              {postDate}
-            </time>
-          )}
-          {postDate && postReadTime && (
-            <span className="story-meta__sep" aria-hidden="true">
-              &middot;
-            </span>
-          )}
-          {postReadTime && <span>{postReadTime}</span>}
-        </div>
+        {story.topic && story.topicSlug && (
+          <Link
+            className="story-topic-link ep-feed-entry__topic"
+            data-topic-tone={getTopicToneKey(story.topicSlug)}
+            to={`/explore?topic=${encodeURIComponent(story.topicSlug)}`}
+          >
+            {story.topic}
+          </Link>
+        )}
       </header>
 
       <div

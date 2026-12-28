@@ -166,7 +166,6 @@ export function HomePage() {
                     </div>
                     <div className="ep-theme-card__body">
                       <h3 className="ep-theme-card__title">{theme.label}</h3>
-                      <p className="ep-theme-card__desc">{theme.description}</p>
                       <span className="ep-theme-card__meta">
                         {count} {count === 1 ? "essay" : "essays"} &rarr;
                       </span>

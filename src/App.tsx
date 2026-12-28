@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Footer } from "./components/Footer";
+import { MobileBottomNav } from "./components/MobileBottomNav";
 import { Navbar } from "./components/Navbar";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { ArticlePage } from "./pages/ArticlePage";
@@ -173,6 +174,7 @@ export function App() {
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
       {location.pathname === "/" && <Footer />}
+      <MobileBottomNav />
     </>
   );
 }
