@@ -37,6 +37,7 @@ function shouldNotifyUnauthorized(url: string): boolean {
     url.startsWith("/api/auth/me") ||
     url.startsWith("/api/auth/signin") ||
     url.startsWith("/api/auth/signup") ||
+    url.startsWith("/api/auth/google") ||
     url.startsWith("/api/auth/logout")
   ) {
     return false;

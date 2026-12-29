@@ -899,3 +899,292 @@ test("Deleted user with valid JWT returns 401, clears cookie, and reports user_m
   }
 });
 
+function buildFakeIdToken(claims) {
+  const header = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT" })).toString("base64url");
+  const payload = Buffer.from(JSON.stringify(claims)).toString("base64url");
+  return `${header}.${payload}.test-signature`;
+}
+
+async function rawGetManual(pathname, jar) {
+  const headers = { Accept: "text/html,application/json" };
+  if (jar && jar.header()) {
+    headers.Cookie = jar.header();
+  }
+  const res = await fetch(`${baseUrl}${pathname}`, {
+    method: "GET",
+    headers,
+    redirect: "manual",
+  });
+  const setCookies = jar ? jar.capture(res) : extractSetCookies(res);
+  return {
+    res,
+    status: res.status,
+    location: res.headers.get("location") || "",
+    setCookies,
+    body: await res.text().catch(() => ""),
+  };
+}
+
+test("Google OAuth: registration, returning login, collision safety, cancellation, state CSRF, unverified email, and session persistence", async () => {
+  const origClientId = process.env.GOOGLE_CLIENT_ID;
+  const origClientSecret = process.env.GOOGLE_CLIENT_SECRET;
+  const origCallbackUrl = process.env.GOOGLE_CALLBACK_URL;
+  const origFetch = globalThis.fetch;
+
+  const testClientId = "test-google-client-id.apps.googleusercontent.com";
+  const testClientSecret = "test-google-client-secret-not-real";
+  const testCallbackUrl = "https://everydayphilosophy.vercel.app/api/auth/google/callback";
+
+  let nextGoogleProfile = null;
+  let lastTokenExchangeBody = "";
+
+  try {
+    process.env.GOOGLE_CLIENT_ID = testClientId;
+    process.env.GOOGLE_CLIENT_SECRET = testClientSecret;
+    process.env.GOOGLE_CALLBACK_URL = testCallbackUrl;
+
+    globalThis.fetch = async (url, options = {}) => {
+      const target = String(url);
+      if (target === "https://oauth2.googleapis.com/token") {
+        lastTokenExchangeBody = String(options.body || "");
+        const nowSec = Math.floor(Date.now() / 1000);
+        const profile = nextGoogleProfile || {
+          sub: "default-sub",
+          email: "default@example.com",
+          email_verified: true,
+          name: "Default Reader",
+          picture: "https://lh3.googleusercontent.com/a/default-avatar",
+        };
+        return new Response(
+          JSON.stringify({
+            access_token: "test-google-access-token",
+            token_type: "Bearer",
+            expires_in: 3600,
+            id_token: buildFakeIdToken({
+              iss: "https://accounts.google.com",
+              aud: testClientId,
+              exp: nowSec + 3600,
+              sub: profile.sub,
+              email: profile.email,
+              email_verified: profile.email_verified,
+              name: profile.name,
+              picture: profile.picture,
+            }),
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (target === "https://openidconnect.googleapis.com/v1/userinfo") {
+        const profile = nextGoogleProfile;
+        return new Response(JSON.stringify(profile), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return origFetch(url, options);
+    };
+
+    // 1. New Google registration
+    const jar = makeCookieJar();
+    const startRes = await rawGetManual("/api/auth/google?next=%2Fexplore", jar);
+    assert.equal(startRes.status, 302);
+    const authUrl = new URL(startRes.location);
+    assert.equal(authUrl.origin, "https://accounts.google.com");
+    assert.equal(authUrl.pathname, "/o/oauth2/v2/auth");
+    assert.equal(authUrl.searchParams.get("client_id"), testClientId);
+    assert.equal(authUrl.searchParams.get("redirect_uri"), testCallbackUrl);
+    assert.equal(authUrl.searchParams.get("code_challenge_method"), "S256");
+    assert.ok(authUrl.searchParams.get("code_challenge"));
+    const state = authUrl.searchParams.get("state");
+    assert.ok(state);
+    assert.ok(jar.get("ep_google_oauth"), "Signed OAuth state cookie must be set");
+    assert.equal(
+      startRes.setCookies.some((c) => c.includes(testClientSecret)),
+      false,
+      "Client secret must never appear in cookies"
+    );
+    assert.equal(
+      startRes.location.includes(testClientSecret),
+      false,
+      "Client secret must never appear in redirect URL"
+    );
+
+    nextGoogleProfile = {
+      sub: "google-sub-reader-101",
+      email: "google-reader@example.com",
+      email_verified: true,
+      name: "Ada Lovelace",
+      picture: "https://lh3.googleusercontent.com/a/ada-photo",
+    };
+
+    const callbackRes = await rawGetManual(
+      `/api/auth/google/callback?code=auth-code-123&state=${encodeURIComponent(state)}`,
+      jar
+    );
+    assert.equal(callbackRes.status, 302);
+    assert.equal(callbackRes.location, "/explore");
+    assert.ok(jar.get("token"), "HttpOnly JWT session cookie must be set");
+    assert.equal(jar.get("ep_google_oauth"), "", "OAuth state cookie must be cleared");
+    assert.match(lastTokenExchangeBody, /code_verifier=/, "PKCE code_verifier must be sent");
+
+    // Verify session persistence and private user fields (no googleId leak)
+    const meRes = await apiFetch("/api/auth/me", { jar });
+    assert.equal(meRes.status, 200);
+    assert.ok(meRes.data.user);
+    assert.equal(meRes.data.user.email, "google-reader@example.com");
+    assert.equal(meRes.data.user.fullName, "Ada Lovelace");
+    assert.equal(meRes.data.user.authProvider, "google");
+    assert.equal(meRes.data.user.googleId, undefined, "googleId must not be exposed");
+    const googleUserId = meRes.data.user._id;
+
+    // Google-only user cannot sign in with an arbitrary password
+    const badLocalLogin = await apiFetch("/api/auth/signin", {
+      method: "POST",
+      body: { email: "google-reader@example.com", password: "SomePassword123!" },
+    });
+    assert.equal(badLocalLogin.status, 401);
+
+    // Google-only user sees helpful message on password update
+    const pwdUpdate = await apiFetch("/api/me/password", {
+      method: "PATCH",
+      jar,
+      body: { currentPassword: "anything", newPassword: "NewPassword123!" },
+    });
+    assert.equal(pwdUpdate.status, 400);
+    assert.match(pwdUpdate.data.error, /Google/i);
+
+    // Update pen name, bio, and custom identity on Google account
+    const profileForm = new FormData();
+    profileForm.append("fullName", "Ada Lovelace");
+    profileForm.append("penName", "The Analyst");
+    profileForm.append("preferredAuthorIdentity", "pen");
+    profileForm.append("bio", "Notes on quiet thinking.");
+    const updatedProfile = await apiFetch("/api/me/profile", {
+      method: "PATCH",
+      jar,
+      body: profileForm,
+    });
+    assert.equal(updatedProfile.status, 200);
+    assert.equal(updatedProfile.data.user.penName, "The Analyst");
+    assert.equal(updatedProfile.data.user.preferredAuthorIdentity, "pen");
+
+    // Logout clears session cookie
+    const logoutRes = await apiFetch("/api/auth/logout", { method: "POST", jar });
+    assert.equal(logoutRes.status, 200);
+    assert.equal(jar.get("token"), "");
+    const afterLogoutMe = await apiFetch("/api/auth/me", { jar });
+    assert.equal(afterLogoutMe.data.user, null);
+
+    // 2. Returning Google login preserves existing account & pen name identity
+    const returnStart = await rawGetManual("/api/auth/google?next=%2Fexplore", jar);
+    const returnState = new URL(returnStart.location).searchParams.get("state");
+    nextGoogleProfile = {
+      sub: "google-sub-reader-101",
+      email: "google-reader@example.com",
+      email_verified: true,
+      name: "Ada Updated Google Name",
+      picture: "https://lh3.googleusercontent.com/a/ada-new-photo",
+    };
+    const returnCallback = await rawGetManual(
+      `/api/auth/google/callback?code=auth-code-456&state=${encodeURIComponent(returnState)}`,
+      jar
+    );
+    assert.equal(returnCallback.status, 302);
+    assert.equal(returnCallback.location, "/explore");
+    const returnMe = await apiFetch("/api/auth/me", { jar });
+    assert.equal(returnMe.status, 200);
+    assert.equal(returnMe.data.user._id, googleUserId);
+    assert.equal(returnMe.data.user.penName, "The Analyst");
+    assert.equal(returnMe.data.user.preferredAuthorIdentity, "pen");
+    assert.equal(returnMe.data.user.bio, "Notes on quiet thinking.");
+
+    // 3. Existing email/password collision must NOT auto-link or create duplicate
+    const localJar = makeCookieJar();
+    const localSignup = await apiFetch("/api/auth/signup", {
+      method: "POST",
+      jar: localJar,
+      body: {
+        fullName: "Marcus Local",
+        email: "local-writer@example.com",
+        password: "LocalPassword123!",
+      },
+    });
+    assert.equal(localSignup.status, 201);
+    const localUserId = localSignup.data.user._id;
+
+    const collisionJar = makeCookieJar();
+    const colStart = await rawGetManual("/api/auth/google?next=%2Fexplore", collisionJar);
+    const colState = new URL(colStart.location).searchParams.get("state");
+    nextGoogleProfile = {
+      sub: "google-sub-collision-999",
+      email: "local-writer@example.com",
+      email_verified: true,
+      name: "Marcus Google Attempt",
+      picture: "https://lh3.googleusercontent.com/a/col-photo",
+    };
+    const colCallback = await rawGetManual(
+      `/api/auth/google/callback?code=auth-code-col&state=${encodeURIComponent(colState)}`,
+      collisionJar
+    );
+    assert.equal(colCallback.status, 302);
+    assert.match(colCallback.location, /error=google_account_exists/);
+    assert.equal(collisionJar.get("token"), "", "Collision must not issue a session cookie");
+
+    // Existing email/password login still works unchanged
+    const verifyLocal = await apiFetch("/api/auth/signin", {
+      method: "POST",
+      body: { email: "local-writer@example.com", password: "LocalPassword123!" },
+    });
+    assert.equal(verifyLocal.status, 200);
+    assert.equal(verifyLocal.data.user._id, localUserId);
+    assert.equal(verifyLocal.data.user.authProvider, "local");
+
+    // 4. Cancelled Google authentication
+    const cancelJar = makeCookieJar();
+    await rawGetManual("/api/auth/google?next=%2Fexplore", cancelJar);
+    const cancelRes = await rawGetManual(
+      "/api/auth/google/callback?error=access_denied",
+      cancelJar
+    );
+    assert.equal(cancelRes.status, 302);
+    assert.match(cancelRes.location, /error=google_cancelled/);
+    assert.equal(cancelJar.get("token"), "");
+
+    // 5. Invalid/missing CSRF state rejected
+    const csrfJar = makeCookieJar();
+    const csrfRes = await rawGetManual(
+      "/api/auth/google/callback?code=auth-code-csrf&state=forged-state",
+      csrfJar
+    );
+    assert.equal(csrfRes.status, 302);
+    assert.match(csrfRes.location, /error=google_state_invalid/);
+    assert.equal(csrfJar.get("token"), "");
+
+    // 6. Unverified Google email rejected
+    const unverifiedJar = makeCookieJar();
+    const uvStart = await rawGetManual("/api/auth/google?next=%2Fexplore", unverifiedJar);
+    const uvState = new URL(uvStart.location).searchParams.get("state");
+    nextGoogleProfile = {
+      sub: "google-sub-unverified-777",
+      email: "unverified@example.com",
+      email_verified: false,
+      name: "Unverified User",
+      picture: "",
+    };
+    const uvCallback = await rawGetManual(
+      `/api/auth/google/callback?code=auth-code-uv&state=${encodeURIComponent(uvState)}`,
+      unverifiedJar
+    );
+    assert.equal(uvCallback.status, 302);
+    assert.match(uvCallback.location, /error=google_unverified_email/);
+    assert.equal(unverifiedJar.get("token"), "");
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origClientId === undefined) delete process.env.GOOGLE_CLIENT_ID;
+    else process.env.GOOGLE_CLIENT_ID = origClientId;
+    if (origClientSecret === undefined) delete process.env.GOOGLE_CLIENT_SECRET;
+    else process.env.GOOGLE_CLIENT_SECRET = origClientSecret;
+    if (origCallbackUrl === undefined) delete process.env.GOOGLE_CALLBACK_URL;
+    else process.env.GOOGLE_CALLBACK_URL = origCallbackUrl;
+  }
+});

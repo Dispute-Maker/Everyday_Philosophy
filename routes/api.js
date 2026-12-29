@@ -37,6 +37,7 @@ const {
   findRelatedStories,
   isSameOriginMutation,
   sanitizeMediaUrl,
+  sanitizeRelativeNextUrl,
 } = require("../services/storyHelpers");
 const {
   createImageUploadMiddleware,
@@ -51,6 +52,18 @@ const {
   isProductionEnv,
 } = require("../services/database");
 const { logDiagnosticEvent } = require("../services/observability");
+const {
+  STATE_COOKIE_NAME,
+  getGoogleOAuthConfig,
+  createSignedOAuthState,
+  verifySignedOAuthState,
+  decodeSignedStateMetadata,
+  getStateCookieOptions,
+  clearStateCookie,
+  buildGoogleAuthorizationUrl,
+  exchangeCodeForGoogleProfile,
+  renderGooglePopupCallbackHtml,
+} = require("../services/googleOAuth");
 
 const handleCoverImageUpload = createImageUploadMiddleware(
   "coverImage",
@@ -126,6 +139,7 @@ function serializePrivateUser(user) {
       "/images/default.png"
     ),
     role: plain.role || "USER",
+    authProvider: plain.authProvider === "google" ? "google" : "local",
     createdAt: plain.createdAt || null,
   };
 }
@@ -359,6 +373,251 @@ router.post("/auth/logout", (req, res) => {
   clearAuthCookies(res, req);
   return res.json({ ok: true });
 });
+
+function buildSignInErrorRedirect(errorCode, nextPath) {
+  const params = new URLSearchParams({ error: errorCode });
+  const safeNext = sanitizeRelativeNextUrl(nextPath, "/explore");
+  if (safeNext && safeNext !== "/explore") {
+    params.set("next", safeNext);
+  }
+  return `/user/signin?${params.toString()}`;
+}
+
+function sendGoogleCallbackError(res, { mode, next, errorCode, errorMessage, status = 400 }) {
+  if (mode === "popup") {
+    return res
+      .status(status)
+      .type("html")
+      .send(
+        renderGooglePopupCallbackHtml({
+          success: false,
+          next,
+          errorCode,
+          errorMessage,
+        })
+      );
+  }
+  return res.redirect(buildSignInErrorRedirect(errorCode, next));
+}
+
+router.get("/auth/google", authRateLimiter, (req, res) => {
+  if (req.rateLimitExceeded) {
+    if (req.query.format === "json") {
+      return res.status(429).json({ error: req.rateLimitExceeded.message });
+    }
+    return res.redirect(
+      buildSignInErrorRedirect("google_failed", req.query.next)
+    );
+  }
+
+  const wantsJson = req.query.format === "json";
+  const mode = req.query.mode === "popup" ? "popup" : "redirect";
+  const safeNext = sanitizeRelativeNextUrl(req.query.next, "/explore");
+  const config = getGoogleOAuthConfig();
+
+  if (!config.configured) {
+    logDiagnosticEvent("warn", "google_oauth_unconfigured", req, {
+      status: wantsJson ? 503 : 302,
+      stage: "google_oauth_start",
+    });
+    if (wantsJson) {
+      return res.status(503).json({
+        error: "Google sign-in is not configured yet. Please use email and password.",
+      });
+    }
+    return res.redirect(
+      buildSignInErrorRedirect("google_not_configured", safeNext)
+    );
+  }
+
+  const { state, codeChallenge, cookieValue } = createSignedOAuthState({
+    nextPath: safeNext,
+    mode,
+  });
+
+  res.cookie(STATE_COOKIE_NAME, cookieValue, getStateCookieOptions(req, mode));
+
+  const authorizationUrl = buildGoogleAuthorizationUrl({
+    clientId: config.clientId,
+    callbackUrl: config.callbackUrl,
+    state,
+    codeChallenge,
+  });
+
+  if (wantsJson) {
+    return res.json({ url: authorizationUrl });
+  }
+  return res.redirect(authorizationUrl);
+});
+
+router.get(
+  ["/auth/google/callback", "/auth/google/callback/"],
+  authRateLimiter,
+  async (req, res) => {
+    const rawStateCookie = req.cookies ? req.cookies[STATE_COOKIE_NAME] : "";
+    const meta = decodeSignedStateMetadata(rawStateCookie);
+    clearStateCookie(res, req, meta.mode);
+
+    if (req.rateLimitExceeded) {
+      return sendGoogleCallbackError(res, {
+        mode: meta.mode,
+        next: meta.next,
+        errorCode: "google_failed",
+        errorMessage: req.rateLimitExceeded.message,
+        status: 429,
+      });
+    }
+
+    const oauthError =
+      typeof req.query.error === "string" ? req.query.error.trim() : "";
+    if (oauthError) {
+      const code =
+        oauthError === "access_denied" ? "google_cancelled" : "google_failed";
+      const message =
+        code === "google_cancelled"
+          ? "Google sign-in was cancelled."
+          : "Unable to complete Google sign-in.";
+      logDiagnosticEvent("warn", "google_oauth_error_param", req, {
+        status: 302,
+        stage: "google_oauth_callback",
+        authResult: code,
+      });
+      return sendGoogleCallbackError(res, {
+        mode: meta.mode,
+        next: meta.next,
+        errorCode: code,
+        errorMessage: message,
+        status: 400,
+      });
+    }
+
+    const code = typeof req.query.code === "string" ? req.query.code.trim() : "";
+    const state = typeof req.query.state === "string" ? req.query.state.trim() : "";
+
+    const verifiedState = verifySignedOAuthState(rawStateCookie, state);
+    if (!code || !verifiedState) {
+      logDiagnosticEvent("warn", "google_oauth_state_invalid", req, {
+        status: 400,
+        stage: "google_oauth_callback",
+        authResult: "state_mismatch",
+      });
+      return sendGoogleCallbackError(res, {
+        mode: meta.mode,
+        next: meta.next,
+        errorCode: "google_state_invalid",
+        errorMessage: "Your Google sign-in session expired. Please try again.",
+        status: 400,
+      });
+    }
+
+    const config = getGoogleOAuthConfig();
+    if (!config.configured) {
+      return sendGoogleCallbackError(res, {
+        mode: verifiedState.mode,
+        next: verifiedState.next,
+        errorCode: "google_not_configured",
+        errorMessage: "Google sign-in is not configured yet.",
+        status: 500,
+      });
+    }
+
+    try {
+      const profile = await exchangeCodeForGoogleProfile({
+        code,
+        codeVerifier: verifiedState.codeVerifier,
+        clientId: config.clientId,
+        clientSecret: config.clientSecret,
+        callbackUrl: config.callbackUrl,
+      });
+
+      const result = await User.findOrCreateGoogleUser(profile);
+      if (!result.ok) {
+        let errorCode = "google_failed";
+        let errorMessage = "Unable to complete Google sign-in.";
+        if (result.code === "EMAIL_EXISTS_LOCAL") {
+          errorCode = "google_account_exists";
+          errorMessage =
+            "An account with this email already exists. Please sign in with your email and password.";
+        } else if (result.code === "GOOGLE_ACCOUNT_MISMATCH") {
+          errorCode = "google_account_mismatch";
+          errorMessage =
+            "This email is already linked to a different Google account.";
+        } else if (result.code === "GOOGLE_EMAIL_UNVERIFIED") {
+          errorCode = "google_unverified_email";
+          errorMessage =
+            "Your Google email address must be verified before signing in.";
+        }
+        logDiagnosticEvent("warn", "google_oauth_rejected", req, {
+          status: 409,
+          stage: "google_oauth_account",
+          authResult: errorCode,
+        });
+        return sendGoogleCallbackError(res, {
+          mode: verifiedState.mode,
+          next: verifiedState.next,
+          errorCode,
+          errorMessage,
+          status: 409,
+        });
+      }
+
+      const token = createTokenForUser(result.user);
+      setAuthCookie(res, req, token);
+
+      if (verifiedState.mode === "popup") {
+        return res
+          .status(200)
+          .type("html")
+          .send(
+            renderGooglePopupCallbackHtml({
+              success: true,
+              next: verifiedState.next,
+            })
+          );
+      }
+
+      return res.redirect(verifiedState.next);
+    } catch (err) {
+      if (isDatabaseUnavailableError(err)) {
+        logDiagnosticEvent("warn", "google_oauth_db_unavailable", req, {
+          status: 500,
+          stage: "google_oauth_callback",
+          authResult: "db_unavailable",
+        });
+        return sendGoogleCallbackError(res, {
+          mode: verifiedState.mode,
+          next: verifiedState.next,
+          errorCode: "google_failed",
+          errorMessage:
+            "The database is temporarily unavailable. Please try again shortly.",
+          status: 500,
+        });
+      }
+
+      const errCode =
+        err && err.code === "GOOGLE_EMAIL_UNVERIFIED"
+          ? "google_unverified_email"
+          : "google_failed";
+      const errMsg =
+        errCode === "google_unverified_email"
+          ? "Your Google email address must be verified before signing in."
+          : "Unable to complete Google sign-in right now. Please try again.";
+
+      logDiagnosticEvent("error", "google_oauth_callback_failed", req, {
+        status: 500,
+        stage: "google_oauth_callback",
+        errorCategory: err && (err.code || err.name) ? err.code || err.name : "Error",
+      });
+      return sendGoogleCallbackError(res, {
+        mode: verifiedState.mode,
+        next: verifiedState.next,
+        errorCode: errCode,
+        errorMessage: errMsg,
+        status: 500,
+      });
+    }
+  }
+);
 
 // ==================== DISCOVERY & POSTS ====================
 

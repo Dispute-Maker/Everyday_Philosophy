@@ -1,6 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ApiError } from "../api/client";
+import {
+  GoogleSignInButton,
+  getGoogleErrorMessage,
+} from "../components/GoogleSignInButton";
 import { PasswordInput } from "../components/PasswordInput";
 import { useAuth } from "../context/AuthContext";
 import { sanitizeNextPath } from "../utils/editorial";
@@ -125,6 +129,7 @@ export function SignInPage() {
   const safeNext = sanitizeNextPath(searchParams.get("next"), "/explore");
   const showAuthNotice = searchParams.get("reason") === "auth";
   const showCreatedNotice = searchParams.get("created") === "1";
+  const oauthErrorMessage = getGoogleErrorMessage(searchParams.get("error"));
   const signupHref =
     safeNext && safeNext !== "/explore"
       ? `/user/signup?next=${encodeURIComponent(safeNext)}`
@@ -132,8 +137,16 @@ export function SignInPage() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(oauthErrorMessage);
   const [submitting, setSubmitting] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const isBusy = submitting || googleLoading;
+
+  useEffect(() => {
+    if (oauthErrorMessage) {
+      setError(oauthErrorMessage);
+    }
+  }, [oauthErrorMessage]);
 
   useEffect(() => {
     if (user) {
@@ -143,7 +156,7 @@ export function SignInPage() {
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (submitting) return;
+    if (isBusy) return;
     setError(null);
     setSubmitting(true);
     try {
@@ -203,6 +216,18 @@ export function SignInPage() {
               </div>
             )}
 
+            <GoogleSignInButton
+              nextPath={safeNext}
+              disabled={submitting}
+              onLoadingChange={setGoogleLoading}
+              onError={setError}
+              onAuthenticated={(target) => navigate(target, { replace: true })}
+            />
+
+            <div className="ep-auth-divider" role="separator" aria-label="or">
+              <span>or</span>
+            </div>
+
             <form className="auth-form" onSubmit={handleSubmit}>
               <div className="editorial-form-group">
                 <label htmlFor="email" className="editorial-label">
@@ -240,7 +265,7 @@ export function SignInPage() {
               <button
                 type="submit"
                 className="btn-editorial btn-editorial-primary btn-editorial-lg auth-card__submit"
-                disabled={submitting}
+                disabled={isBusy}
               >
                 {submitting ? "Signing in…" : "Sign in"}
               </button>
@@ -265,6 +290,7 @@ export function SignUpPage() {
   const [searchParams] = useSearchParams();
 
   const safeNext = sanitizeNextPath(searchParams.get("next"), "/explore");
+  const oauthErrorMessage = getGoogleErrorMessage(searchParams.get("error"));
   const signinHref =
     safeNext && safeNext !== "/explore"
       ? `/user/signin?next=${encodeURIComponent(safeNext)}`
@@ -273,8 +299,16 @@ export function SignUpPage() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(oauthErrorMessage);
   const [submitting, setSubmitting] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const isBusy = submitting || googleLoading;
+
+  useEffect(() => {
+    if (oauthErrorMessage) {
+      setError(oauthErrorMessage);
+    }
+  }, [oauthErrorMessage]);
 
   useEffect(() => {
     if (user) {
@@ -284,7 +318,7 @@ export function SignUpPage() {
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (submitting) return;
+    if (isBusy) return;
     setError(null);
 
     if (fullName.trim().length < 2) {
@@ -339,6 +373,18 @@ export function SignUpPage() {
                 {error}
               </div>
             )}
+
+            <GoogleSignInButton
+              nextPath={safeNext}
+              disabled={submitting}
+              onLoadingChange={setGoogleLoading}
+              onError={setError}
+              onAuthenticated={(target) => navigate(target, { replace: true })}
+            />
+
+            <div className="ep-auth-divider" role="separator" aria-label="or">
+              <span>or</span>
+            </div>
 
             <form className="auth-form" onSubmit={handleSubmit}>
               <div className="editorial-form-group">
@@ -403,7 +449,7 @@ export function SignUpPage() {
               <button
                 type="submit"
                 className="btn-editorial btn-editorial-primary btn-editorial-lg auth-card__submit"
-                disabled={submitting}
+                disabled={isBusy}
               >
                 {submitting ? "Creating account…" : "Create Account"}
               </button>

@@ -1753,95 +1753,104 @@ export function ProfilePage() {
                     </div>
                   </div>
 
-                  {passwordSuccess && (
-                    <div
-                      className="editorial-alert editorial-alert--success"
-                      role="status"
-                    >
-                      {passwordSuccess}
+                  {user?.authProvider === "google" ? (
+                    <div className="editorial-alert" role="status">
+                      Your account signs in with Google, so no separate password
+                      is needed.
                     </div>
-                  )}
-                  {passwordError && (
-                    <div
-                      className="editorial-alert editorial-alert--danger"
-                      role="alert"
-                    >
-                      {passwordError}
-                    </div>
-                  )}
-
-                  <form
-                    className="ep-settings-form"
-                    onSubmit={(e) => void handlePasswordSubmit(e)}
-                    noValidate
-                  >
-                    <div className="ep-edit-fields">
-                      <div className="ep-edit-field">
-                        <label
-                          htmlFor="currentPassword"
-                          className="ep-edit-label"
+                  ) : (
+                    <>
+                      {passwordSuccess && (
+                        <div
+                          className="editorial-alert editorial-alert--success"
+                          role="status"
                         >
-                          Current Password
-                        </label>
-                        <PasswordInput
-                          id="currentPassword"
-                          className="ep-edit-input"
-                          value={currentPassword}
-                          onChange={(e) => setCurrentPassword(e.target.value)}
-                          autoComplete="current-password"
-                          placeholder="Enter your current password"
-                          required
-                        />
-                      </div>
-
-                      <div className="ep-settings-password-pair">
-                        <div className="ep-edit-field">
-                          <label htmlFor="newPassword" className="ep-edit-label">
-                            New Password
-                          </label>
-                          <PasswordInput
-                            id="newPassword"
-                            className="ep-edit-input"
-                            value={newPassword}
-                            onChange={(e) => setNewPassword(e.target.value)}
-                            minLength={8}
-                            autoComplete="new-password"
-                            placeholder="At least 8 characters"
-                            required
-                          />
+                          {passwordSuccess}
                         </div>
-
-                        <div className="ep-edit-field">
-                          <label
-                            htmlFor="confirmPassword"
-                            className="ep-edit-label"
-                          >
-                            Confirm New Password
-                          </label>
-                          <PasswordInput
-                            id="confirmPassword"
-                            className="ep-edit-input"
-                            value={confirmPassword}
-                            onChange={(e) => setConfirmPassword(e.target.value)}
-                            minLength={8}
-                            autoComplete="new-password"
-                            placeholder="Re-enter new password"
-                            required
-                          />
+                      )}
+                      {passwordError && (
+                        <div
+                          className="editorial-alert editorial-alert--danger"
+                          role="alert"
+                        >
+                          {passwordError}
                         </div>
-                      </div>
-                    </div>
+                      )}
 
-                    <div className="ep-edit-footer">
-                      <button
-                        type="submit"
-                        className="ep-pill-btn ep-pill-btn--primary ep-pill-btn--lg"
-                        disabled={passwordSaving}
+                      <form
+                        className="ep-settings-form"
+                        onSubmit={(e) => void handlePasswordSubmit(e)}
+                        noValidate
                       >
-                        {passwordSaving ? "Updating…" : "Update Password"}
-                      </button>
-                    </div>
-                  </form>
+                        <div className="ep-edit-fields">
+                          <div className="ep-edit-field">
+                            <label
+                              htmlFor="currentPassword"
+                              className="ep-edit-label"
+                            >
+                              Current Password
+                            </label>
+                            <PasswordInput
+                              id="currentPassword"
+                              className="ep-edit-input"
+                              value={currentPassword}
+                              onChange={(e) => setCurrentPassword(e.target.value)}
+                              autoComplete="current-password"
+                              placeholder="Enter your current password"
+                              required
+                            />
+                          </div>
+
+                          <div className="ep-settings-password-pair">
+                            <div className="ep-edit-field">
+                              <label htmlFor="newPassword" className="ep-edit-label">
+                                New Password
+                              </label>
+                              <PasswordInput
+                                id="newPassword"
+                                className="ep-edit-input"
+                                value={newPassword}
+                                onChange={(e) => setNewPassword(e.target.value)}
+                                minLength={8}
+                                autoComplete="new-password"
+                                placeholder="At least 8 characters"
+                                required
+                              />
+                            </div>
+
+                            <div className="ep-edit-field">
+                              <label
+                                htmlFor="confirmPassword"
+                                className="ep-edit-label"
+                              >
+                                Confirm New Password
+                              </label>
+                              <PasswordInput
+                                id="confirmPassword"
+                                className="ep-edit-input"
+                                value={confirmPassword}
+                                onChange={(e) => setConfirmPassword(e.target.value)}
+                                minLength={8}
+                                autoComplete="new-password"
+                                placeholder="Re-enter new password"
+                                required
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="ep-edit-footer">
+                          <button
+                            type="submit"
+                            className="ep-pill-btn ep-pill-btn--primary ep-pill-btn--lg"
+                            disabled={passwordSaving}
+                          >
+                            {passwordSaving ? "Updating…" : "Update Password"}
+                          </button>
+                        </div>
+                      </form>
+                    </>
+                  )}
                 </section>
 
                 <section

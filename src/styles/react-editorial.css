@@ -4655,6 +4655,119 @@ body.home-poster-page .site-header.ep-navbar,
   color: #b7b09c;
 }
 
+.ep-google-btn {
+  width: 100%;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.625rem;
+  padding: 0.6rem 1.1rem;
+  border-radius: 999px;
+  border: 1px solid var(--color-border-strong, #c9c0ae);
+  background-color: #ffffff;
+  color: #1f2a22;
+  font-family: inherit;
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.005em;
+  cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease,
+    box-shadow 160ms ease, transform 120ms ease;
+}
+
+.ep-google-btn:hover:not(:disabled) {
+  background-color: #f7f3ea;
+  border-color: #264234;
+  box-shadow: 0 2px 8px rgba(25, 43, 33, 0.08);
+}
+
+.ep-google-btn:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
+.ep-google-btn:focus-visible {
+  outline: 2px solid #264234;
+  outline-offset: 2px;
+}
+
+.ep-google-btn:disabled {
+  opacity: 0.68;
+  cursor: not-allowed;
+}
+
+.ep-google-btn__icon {
+  flex: 0 0 auto;
+  display: block;
+}
+
+.ep-google-btn__spinner {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  border: 2px solid rgba(38, 66, 52, 0.22);
+  border-top-color: #264234;
+  animation: ep-google-spin 0.7s linear infinite;
+}
+
+@keyframes ep-google-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ep-auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.85rem 0 0.75rem;
+  color: var(--color-text-muted, #6f6a5f);
+  font-size: 0.76rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ep-auth-divider::before,
+.ep-auth-divider::after {
+  content: "";
+  flex: 1 1 auto;
+  height: 1px;
+  background-color: var(--color-border, #e0d8c8);
+}
+
+[data-theme="dark"] .ep-google-btn {
+  background-color: #24332b;
+  border-color: rgba(250, 242, 217, 0.22);
+  color: #f4efe3;
+}
+
+[data-theme="dark"] .ep-google-btn:hover:not(:disabled) {
+  background-color: #2b3d33;
+  border-color: rgba(250, 242, 217, 0.42);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
+}
+
+[data-theme="dark"] .ep-google-btn:focus-visible {
+  outline-color: #e8a76d;
+}
+
+[data-theme="dark"] .ep-google-btn__spinner {
+  border-color: rgba(250, 242, 217, 0.25);
+  border-top-color: #f4efe3;
+}
+
+[data-theme="dark"] .ep-auth-divider {
+  color: #b7b09c;
+}
+
+[data-theme="dark"] .ep-auth-divider::before,
+[data-theme="dark"] .ep-auth-divider::after {
+  background-color: rgba(250, 242, 217, 0.14);
+}
+
 /* My Writings & Moderation Tabs + Card Rows */
 .folio-tabs__link {
   appearance: none;
@@ -6550,6 +6663,19 @@ body.home-poster-page .site-header.ep-navbar,
     font-size: 0.78rem;
     line-height: 1.4;
     border-radius: 9px;
+  }
+
+  .ep-google-btn {
+    min-height: 40px;
+    padding: 0.46rem 0.9rem;
+    font-size: 0.84rem;
+    gap: 0.5rem;
+  }
+
+  .ep-auth-divider {
+    margin: 0.65rem 0 0.58rem;
+    font-size: 0.7rem;
+    gap: 0.6rem;
   }
 
   .auth-card--signin .auth-form {

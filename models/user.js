@@ -103,10 +103,27 @@ const userSchema = new Schema(
     },
     password: {
       type: String,
-      required: true,
+      required: false,
+      default: null,
     },
     salt: {
       type: String,
+      default: "",
+    },
+    googleId: {
+      type: String,
+      unique: true,
+      sparse: true,
+      default: undefined,
+    },
+    authProvider: {
+      type: String,
+      enum: ["local", "google"],
+      default: "local",
+    },
+    emailVerified: {
+      type: Boolean,
+      default: false,
     },
     profileImageURL: {
       type: String,
@@ -155,7 +172,8 @@ userSchema.pre("save", function () {
   }
 
   if (!user.isModified("password")) return;
-  if (typeof user.password === "string" && user.password.startsWith(SCRYPT_PREFIX)) {
+  if (typeof user.password !== "string" || !user.password) return;
+  if (user.password.startsWith(SCRYPT_PREFIX)) {
     return;
   }
 
@@ -182,7 +200,7 @@ userSchema.static("matchPasswordAndGenerateToken", async function (email, passwo
     );
   }
 
-  if (!user || user.isEditorialAccount) {
+  if (!user || user.isEditorialAccount || !user.password || !user.salt) {
     throw new Error("Incorrect Email or Password");
   }
 
@@ -223,6 +241,7 @@ function stripSensitiveFields(doc) {
   const plain = typeof doc.toObject === "function" ? doc.toObject() : { ...doc };
   delete plain.password;
   delete plain.salt;
+  delete plain.googleId;
   delete plain.resetPasswordTokenHash;
   delete plain.resetPasswordExpiresAt;
   return plain;
@@ -256,6 +275,7 @@ function applyProjection(doc, projection) {
       field.startsWith("-") ||
       field === "password" ||
       field === "salt" ||
+      field === "googleId" ||
       field === "resetPasswordTokenHash" ||
       field === "resetPasswordExpiresAt"
     ) {
@@ -314,6 +334,8 @@ const User = {
       email: normalizedEmail,
       password: hash,
       salt,
+      authProvider: "local",
+      emailVerified: false,
       profileImageURL: "/images/default.png",
       bio: "",
       role: "USER",
@@ -325,6 +347,163 @@ const User = {
     memoryStore.users.push(doc);
     persistMemoryStore();
     return stripSensitiveFields(doc);
+  },
+
+  async findOrCreateGoogleUser({
+    googleId,
+    email,
+    fullName,
+    profileImageURL,
+    emailVerified,
+  }) {
+    const cleanGoogleId = typeof googleId === "string" ? googleId.trim() : "";
+    const normalizedEmail = normalizeEmail(email);
+    const cleanName =
+      typeof fullName === "string" && fullName.trim()
+        ? fullName.trim().slice(0, 100)
+        : normalizedEmail
+          ? normalizedEmail.split("@")[0].slice(0, 100)
+          : "Reader";
+    const avatar =
+      typeof profileImageURL === "string" && profileImageURL.trim()
+        ? profileImageURL.trim()
+        : "/images/default.png";
+
+    if (!cleanGoogleId || !normalizedEmail) {
+      return { ok: false, code: "INVALID_GOOGLE_PROFILE" };
+    }
+    if (emailVerified !== true) {
+      return { ok: false, code: "GOOGLE_EMAIL_UNVERIFIED" };
+    }
+
+    if (isDbConnected()) {
+      // 1. Existing user matched by immutable Google subject ID
+      const byGoogleId = await MongooseUser.findOne({ googleId: cleanGoogleId });
+      if (byGoogleId) {
+        if (byGoogleId.isEditorialAccount) {
+          return { ok: false, code: "ACCOUNT_CONFLICT" };
+        }
+        const shouldFillAvatar =
+          (!byGoogleId.profileImageURL ||
+            byGoogleId.profileImageURL === "/images/default.png") &&
+          avatar &&
+          avatar !== "/images/default.png";
+        if (shouldFillAvatar) {
+          const updated = await MongooseUser.findByIdAndUpdate(
+            byGoogleId._id,
+            { $set: { profileImageURL: avatar } },
+            {
+              returnDocument: "after",
+              select: "-password -salt -googleId -resetPasswordTokenHash -resetPasswordExpiresAt",
+            }
+          ).lean();
+          return { ok: true, user: stripSensitiveFields(updated || byGoogleId), isNew: false };
+        }
+        return { ok: true, user: stripSensitiveFields(byGoogleId), isNew: false };
+      }
+
+      // 2. Check existing account with same email — never auto-link local password accounts
+      const byEmail = await MongooseUser.findOne(
+        { email: normalizedEmail },
+        "email googleId authProvider isEditorialAccount"
+      ).lean();
+      if (byEmail) {
+        if (byEmail.isEditorialAccount) {
+          return { ok: false, code: "ACCOUNT_CONFLICT" };
+        }
+        if (byEmail.googleId && byEmail.googleId !== cleanGoogleId) {
+          return { ok: false, code: "GOOGLE_ACCOUNT_MISMATCH" };
+        }
+        return { ok: false, code: "EMAIL_EXISTS_LOCAL" };
+      }
+
+      // 3. Create new Google-only account without a local password
+      try {
+        const created = await MongooseUser.create({
+          fullName: cleanName,
+          penName: "",
+          preferredAuthorIdentity: "real",
+          email: normalizedEmail,
+          googleId: cleanGoogleId,
+          authProvider: "google",
+          emailVerified: true,
+          password: null,
+          salt: "",
+          profileImageURL: avatar,
+          bio: "",
+          role: "USER",
+          isEditorialAccount: false,
+        });
+        return { ok: true, user: stripSensitiveFields(created), isNew: true };
+      } catch (err) {
+        if (err && err.code === 11000) {
+          const raced = await MongooseUser.findOne({ googleId: cleanGoogleId });
+          if (raced && !raced.isEditorialAccount) {
+            return { ok: true, user: stripSensitiveFields(raced), isNew: false };
+          }
+          return { ok: false, code: "EMAIL_EXISTS_LOCAL" };
+        }
+        throw err;
+      }
+    }
+
+    // Fallback memory store (local dev / automated tests)
+    const byGoogleMemory = memoryStore.users.find(
+      (u) => u.googleId && String(u.googleId) === cleanGoogleId
+    );
+    if (byGoogleMemory) {
+      if (byGoogleMemory.isEditorialAccount) {
+        return { ok: false, code: "ACCOUNT_CONFLICT" };
+      }
+      if (
+        (!byGoogleMemory.profileImageURL ||
+          byGoogleMemory.profileImageURL === "/images/default.png") &&
+        avatar &&
+        avatar !== "/images/default.png"
+      ) {
+        byGoogleMemory.profileImageURL = avatar;
+        byGoogleMemory.updatedAt = new Date();
+        persistMemoryStore();
+      }
+      return { ok: true, user: stripSensitiveFields(byGoogleMemory), isNew: false };
+    }
+
+    const byEmailMemory = memoryStore.users.find(
+      (u) => normalizeEmail(u.email) === normalizedEmail
+    );
+    if (byEmailMemory) {
+      if (byEmailMemory.isEditorialAccount) {
+        return { ok: false, code: "ACCOUNT_CONFLICT" };
+      }
+      if (byEmailMemory.googleId && byEmailMemory.googleId !== cleanGoogleId) {
+        return { ok: false, code: "GOOGLE_ACCOUNT_MISMATCH" };
+      }
+      return { ok: false, code: "EMAIL_EXISTS_LOCAL" };
+    }
+
+    const doc = {
+      _id: generateId(),
+      fullName: cleanName,
+      penName: "",
+      preferredAuthorIdentity: "real",
+      email: normalizedEmail,
+      googleId: cleanGoogleId,
+      authProvider: "google",
+      emailVerified: true,
+      password: null,
+      salt: "",
+      profileImageURL: avatar,
+      bio: "",
+      role: "USER",
+      isEditorialAccount: false,
+      bookmarks: [],
+      tokenVersion: 0,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    memoryStore.users.push(doc);
+    persistMemoryStore();
+    return { ok: true, user: stripSensitiveFields(doc), isNew: true };
   },
 
   async findOrCreateEditorialAccount({ fullName, email, profileImageURL, bio }) {
@@ -421,7 +600,7 @@ const User = {
     if (isDbConnected()) {
       return MongooseUser.findOne(
         query,
-        "-password -salt -resetPasswordTokenHash -resetPasswordExpiresAt"
+        "-password -salt -googleId -resetPasswordTokenHash -resetPasswordExpiresAt"
       );
     }
     const found =
@@ -440,7 +619,7 @@ const User = {
       const safeProjection =
         typeof projection === "string" && projection.trim()
           ? projection
-          : "-password -salt -resetPasswordTokenHash -resetPasswordExpiresAt";
+          : "-password -salt -googleId -resetPasswordTokenHash -resetPasswordExpiresAt";
       return MongooseUser.findById(id, safeProjection);
     }
     const found =
@@ -501,6 +680,12 @@ const User = {
 
     if (!user || user.isEditorialAccount) {
       return { ok: false, error: "Account not found." };
+    }
+    if (!user.password || !user.salt) {
+      return {
+        ok: false,
+        error: "This account signs in with Google and does not have a local password.",
+      };
     }
 
     const verification = verifyPasswordRecord(currentPassword, user.password, user.salt);

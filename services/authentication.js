@@ -269,6 +269,10 @@ function clearAuthCookies(res, req, cookieName = "token") {
   }
 }
 
+function getJwtSigningSecret() {
+  return jwtSecret;
+}
+
 module.exports = {
   createTokenForUser,
   validateToken,
@@ -278,4 +282,5 @@ module.exports = {
   setAuthCookie,
   clearAuthCookies,
   resolveJwtSecret,
+  getJwtSigningSecret,
 };

@@ -119,7 +119,7 @@ function checkForAuthenticationCookie(cookieName) {
 
         const dbUser = await User.findById(
           userPayload._id,
-          "fullName penName preferredAuthorIdentity email profileImageURL role bio tokenVersion createdAt"
+          "fullName penName preferredAuthorIdentity email profileImageURL role bio authProvider tokenVersion createdAt"
         );
 
         // Guard against a mid-flight disconnect right as the query completed
@@ -170,6 +170,7 @@ function checkForAuthenticationCookie(cookieName) {
           profileImageURL: plain.profileImageURL || "/images/default.png",
           role: plain.role || "USER",
           bio: typeof plain.bio === "string" ? plain.bio : "",
+          authProvider: plain.authProvider === "google" ? "google" : "local",
           tokenVersion: dbTokenVersion,
           createdAt: plain.createdAt || null,
         };

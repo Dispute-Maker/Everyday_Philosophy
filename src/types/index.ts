@@ -19,6 +19,7 @@ export interface AuthUser {
   bio: string;
   profileImageURL: string;
   role: "USER" | "ADMIN";
+  authProvider?: "local" | "google";
   createdAt?: string | null;
 }
 
