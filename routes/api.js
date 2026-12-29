@@ -69,11 +69,6 @@ const {
   exchangeCodeForGoogleProfile,
   renderGooglePopupCallbackHtml,
 } = require("../services/googleOAuth");
-const {
-  getEmailConfig,
-  resolvePublicAppUrl,
-  sendPasswordResetEmail,
-} = require("../services/email");
 
 const handleCoverImageUpload = createImageUploadMiddleware(
   "coverImage",
@@ -360,9 +355,55 @@ router.post("/auth/signin", authRateLimiter, async (req, res, next) => {
       });
       return res.status(401).json({ error: "Incorrect email or password." });
     }
-    setAuthCookie(res, req, token);
+    let activeUser = dbUser;
+    let linked = false;
+    let linkedNext;
+    let linkWarning;
+
+    // If the user holds a valid server-signed Google link cookie matching this
+    // freshly password-verified account, complete linking securely right now.
+    const rawLinkCookie = req.cookies ? req.cookies[LINK_COOKIE_NAME] : "";
+    if (rawLinkCookie) {
+      const pendingLink = verifySignedLinkToken(rawLinkCookie);
+      if (
+        pendingLink &&
+        String(pendingLink.email).toLowerCase() ===
+          String(dbUser.email || "").toLowerCase()
+      ) {
+        const linkResult = await User.linkGoogleToLocalUser({
+          userId: dbUser._id,
+          googleId: pendingLink.googleId,
+          email: pendingLink.email,
+          profileImageURL: pendingLink.profileImageURL,
+        });
+        clearLinkCookie(res, req);
+        if (linkResult.ok) {
+          activeUser = linkResult.user;
+          linked = true;
+          linkedNext = pendingLink.next;
+        } else {
+          if (linkResult.code === "GOOGLE_ACCOUNT_MISMATCH") {
+            linkWarning =
+              "Signed in, but this email is already linked to a different Google account.";
+          } else if (linkResult.code === "DUPLICATE_GOOGLE_ID") {
+            linkWarning =
+              "Signed in, but that Google account is already linked to another user.";
+          }
+          logDiagnosticEvent("warn", "signin_link_rejected", req, {
+            status: 200,
+            stage: "signin",
+            authResult: linkResult.code,
+          });
+        }
+      }
+    }
+
+    const finalToken = linked ? createTokenForUser(activeUser) : token;
+    setAuthCookie(res, req, finalToken);
     return res.json({
-      user: serializePrivateUser(dbUser),
+      user: serializePrivateUser(activeUser),
+      ...(linked ? { linked: true, next: linkedNext } : {}),
+      ...(linkWarning ? { linkWarning } : {}),
     });
   } catch (err) {
     if (isDatabaseUnavailableError(err)) {
@@ -555,60 +596,87 @@ router.get(
         callbackUrl: config.callbackUrl,
       });
 
+      let activeUser = null;
       const result = await User.findOrCreateGoogleUser(profile);
       if (!result.ok) {
         let errorCode = "google_failed";
         let errorMessage = "Unable to complete Google sign-in.";
         if (result.code === "EMAIL_EXISTS_LOCAL") {
-          const { cookieValue } = createSignedLinkToken({
-            googleId: profile.googleId,
-            email: profile.email,
-            profileImageURL: profile.profileImageURL,
-            nextPath: verifiedState.next,
-          });
-          res.cookie(
-            LINK_COOKIE_NAME,
-            cookieValue,
-            getLinkCookieOptions(req, verifiedState.mode)
+          // If the caller is already signed in to that exact local account,
+          // ownership is already verified by their authenticated session — link directly.
+          const sessionMatchesEmail = Boolean(
+            req.user &&
+              !req.user.isEditorialAccount &&
+              typeof req.user.email === "string" &&
+              req.user.email.trim().toLowerCase() === profile.email
           );
-          logDiagnosticEvent("warn", "google_oauth_link_required", req, {
+          if (sessionMatchesEmail) {
+            const directLink = await User.linkGoogleToLocalUser({
+              userId: req.user._id,
+              googleId: profile.googleId,
+              email: profile.email,
+              profileImageURL: profile.profileImageURL,
+            });
+            if (directLink.ok) {
+              activeUser = directLink.user;
+            }
+          }
+
+          if (!activeUser) {
+            const { cookieValue } = createSignedLinkToken({
+              googleId: profile.googleId,
+              email: profile.email,
+              profileImageURL: profile.profileImageURL,
+              nextPath: verifiedState.next,
+            });
+            res.cookie(
+              LINK_COOKIE_NAME,
+              cookieValue,
+              getLinkCookieOptions(req, verifiedState.mode)
+            );
+            logDiagnosticEvent("warn", "google_oauth_link_required", req, {
+              status: 409,
+              stage: "google_oauth_account",
+              authResult: "google_account_exists",
+            });
+            return sendGoogleCallbackError(res, {
+              mode: verifiedState.mode,
+              next: verifiedState.next,
+              errorCode: "google_account_exists",
+              errorMessage:
+                "An account with this email already exists. Enter your password to sign in and link Google.",
+              status: 409,
+              canLink: true,
+            });
+          }
+        } else {
+          if (result.code === "GOOGLE_ACCOUNT_MISMATCH") {
+            errorCode = "google_account_mismatch";
+            errorMessage =
+              "This email is already linked to a different Google account.";
+          } else if (result.code === "GOOGLE_EMAIL_UNVERIFIED") {
+            errorCode = "google_unverified_email";
+            errorMessage =
+              "Your Google email address must be verified before signing in.";
+          }
+          logDiagnosticEvent("warn", "google_oauth_rejected", req, {
             status: 409,
             stage: "google_oauth_account",
-            authResult: "google_account_exists",
+            authResult: errorCode,
           });
           return sendGoogleCallbackError(res, {
             mode: verifiedState.mode,
             next: verifiedState.next,
-            errorCode: "google_account_exists",
-            errorMessage:
-              "An account with this email already exists. Sign in with your password to link Google.",
+            errorCode,
+            errorMessage,
             status: 409,
-            canLink: true,
           });
-        } else if (result.code === "GOOGLE_ACCOUNT_MISMATCH") {
-          errorCode = "google_account_mismatch";
-          errorMessage =
-            "This email is already linked to a different Google account.";
-        } else if (result.code === "GOOGLE_EMAIL_UNVERIFIED") {
-          errorCode = "google_unverified_email";
-          errorMessage =
-            "Your Google email address must be verified before signing in.";
         }
-        logDiagnosticEvent("warn", "google_oauth_rejected", req, {
-          status: 409,
-          stage: "google_oauth_account",
-          authResult: errorCode,
-        });
-        return sendGoogleCallbackError(res, {
-          mode: verifiedState.mode,
-          next: verifiedState.next,
-          errorCode,
-          errorMessage,
-          status: 409,
-        });
+      } else {
+        activeUser = result.user;
       }
 
-      const token = createTokenForUser(result.user);
+      const token = createTokenForUser(activeUser);
       setAuthCookie(res, req, token);
 
       if (verifiedState.mode === "popup") {
@@ -789,228 +857,6 @@ router.post("/auth/google/link", authRateLimiter, async (req, res, next) => {
     return res.status(401).json({
       error: "Incorrect password. Please try again.",
     });
-  }
-});
-
-const passwordResetRateLimiter = createRateLimiter({
-  windowMs: 15 * 60 * 1000,
-  maxRequests: 12,
-  message:
-    "Too many password reset requests. Please wait a few minutes and try again.",
-});
-
-router.post("/auth/forgot-password", passwordResetRateLimiter, async (req, res, next) => {
-  try {
-    if (req.rateLimitExceeded) {
-      return res.status(429).json({ error: req.rateLimitExceeded.message });
-    }
-
-    const email =
-      typeof req.body.email === "string"
-        ? req.body.email.trim().toLowerCase()
-        : "";
-    if (!email || email.length > 254 || !EMAIL_PATTERN.test(email)) {
-      return res.status(400).json({
-        error: "Please enter a valid email address.",
-      });
-    }
-
-    const emailConfig = getEmailConfig();
-    if (!emailConfig.configured) {
-      logDiagnosticEvent("warn", "password_reset_email_unconfigured", req, {
-        status: 503,
-        stage: "forgot_password",
-      });
-      return res.status(503).json({
-        error:
-          "Password reset emails are not available right now because email delivery is not configured on this server.",
-        code: "EMAIL_NOT_CONFIGURED",
-      });
-    }
-
-    const genericMessage =
-      "If an account with that email uses a password, we have sent a password reset link. Please check your inbox.";
-
-    const rawLinkCookie = req.cookies ? req.cookies[LINK_COOKIE_NAME] : "";
-    const pendingLink = verifySignedLinkToken(rawLinkCookie);
-    const wantsLinkParam =
-      req.body.link === "google" || Boolean(pendingLink);
-    const safeNext = sanitizeRelativeNextUrl(
-      req.body.next || (pendingLink ? pendingLink.next : "/explore"),
-      "/explore"
-    );
-
-    const issued = await User.issuePasswordResetToken(email);
-    if (!issued.ok) {
-      return res.json({
-        ok: true,
-        message: genericMessage,
-      });
-    }
-
-    const baseUrl = resolvePublicAppUrl(req);
-    const resetParams = new URLSearchParams({ token: issued.rawToken });
-    if (wantsLinkParam) {
-      resetParams.set("link", "google");
-    }
-    if (safeNext && safeNext !== "/explore") {
-      resetParams.set("next", safeNext);
-    }
-    const resetUrl = `${baseUrl}/user/reset-password?${resetParams.toString()}`;
-
-    const sent = await sendPasswordResetEmail({
-      to: issued.user.email,
-      fullName: issued.user.fullName,
-      resetUrl,
-      expiresMinutes: issued.expiresMinutes,
-    });
-
-    if (!sent.ok) {
-      await User.clearPasswordResetToken(issued.user._id);
-      logDiagnosticEvent("error", "password_reset_email_failed", req, {
-        status: 502,
-        stage: "forgot_password",
-        errorCategory: sent.code || "EMAIL_DELIVERY_FAILED",
-      });
-      return res.status(502).json({
-        error:
-          sent.error ||
-          "Unable to send the reset email right now. Please try again later.",
-        code: sent.code || "EMAIL_DELIVERY_FAILED",
-      });
-    }
-
-    return res.json({
-      ok: true,
-      message: genericMessage,
-    });
-  } catch (err) {
-    return next(err);
-  }
-});
-
-router.get("/auth/reset-password/validate", async (req, res, next) => {
-  try {
-    const token =
-      typeof req.query.token === "string" ? req.query.token.trim() : "";
-    const result = await User.findUserByValidResetToken(token);
-    if (!result.ok) {
-      return res.status(400).json({
-        valid: false,
-        error: "This password reset link is invalid or has expired.",
-        code: "INVALID_OR_EXPIRED_TOKEN",
-      });
-    }
-
-    const rawLinkCookie = req.cookies ? req.cookies[LINK_COOKIE_NAME] : "";
-    const pendingLink = verifySignedLinkToken(rawLinkCookie);
-    const canResumeGoogleLink = Boolean(
-      pendingLink &&
-        String(pendingLink.email).toLowerCase() ===
-          String(result.user.email).toLowerCase()
-    );
-
-    return res.json({
-      valid: true,
-      email: result.user.email,
-      canResumeGoogleLink,
-      next: canResumeGoogleLink ? pendingLink.next : "/explore",
-    });
-  } catch (err) {
-    return next(err);
-  }
-});
-
-router.post("/auth/reset-password", passwordResetRateLimiter, async (req, res, next) => {
-  try {
-    if (req.rateLimitExceeded) {
-      return res.status(429).json({ error: req.rateLimitExceeded.message });
-    }
-
-    const token =
-      typeof req.body.token === "string" ? req.body.token.trim() : "";
-    const newPassword =
-      typeof req.body.newPassword === "string" ? req.body.newPassword : "";
-    const resumeGoogleLink = req.body.resumeGoogleLink === true;
-
-    if (!token) {
-      return res.status(400).json({
-        error: "This password reset link is invalid or has expired.",
-        code: "INVALID_OR_EXPIRED_TOKEN",
-      });
-    }
-    if (
-      newPassword.length < MIN_PASSWORD_LENGTH ||
-      newPassword.length > MAX_PASSWORD_LENGTH
-    ) {
-      return res.status(400).json({
-        error: `Password must be between ${MIN_PASSWORD_LENGTH} and ${MAX_PASSWORD_LENGTH} characters.`,
-      });
-    }
-
-    const resetResult = await User.resetPasswordWithToken(token, newPassword);
-    if (!resetResult.ok) {
-      return res.status(400).json({
-        error: "This password reset link is invalid or has expired.",
-        code: "INVALID_OR_EXPIRED_TOKEN",
-      });
-    }
-
-    // If the user explicitly asked to resume Google account linking and still holds
-    // a valid server-signed linking cookie matching this verified email, complete linking now.
-    const rawLinkCookie = req.cookies ? req.cookies[LINK_COOKIE_NAME] : "";
-    const pendingLink = verifySignedLinkToken(rawLinkCookie);
-    const linkMatchesUser = Boolean(
-      pendingLink &&
-        String(pendingLink.email).toLowerCase() ===
-          String(resetResult.user.email).toLowerCase()
-    );
-
-    if (resumeGoogleLink && linkMatchesUser) {
-      const linkResult = await User.linkGoogleToLocalUser({
-        userId: resetResult.user._id,
-        googleId: pendingLink.googleId,
-        email: pendingLink.email,
-        profileImageURL: pendingLink.profileImageURL,
-      });
-
-      clearLinkCookie(res, req);
-
-      if (!linkResult.ok) {
-        return res.status(409).json({
-          ok: true,
-          passwordReset: true,
-          linked: false,
-          code: linkResult.code,
-          error:
-            linkResult.code === "DUPLICATE_GOOGLE_ID"
-              ? "Your password was reset, but this Google account is already linked to another user."
-              : linkResult.code === "GOOGLE_ACCOUNT_MISMATCH"
-                ? "Your password was reset, but this email is already linked to a different Google account."
-                : "Your password was reset, but we could not complete Google linking. Please sign in with your new password.",
-        });
-      }
-
-      const freshToken = createTokenForUser(linkResult.user);
-      setAuthCookie(res, req, freshToken);
-      return res.json({
-        ok: true,
-        passwordReset: true,
-        linked: true,
-        next: pendingLink.next,
-        user: serializePrivateUser(linkResult.user),
-      });
-    }
-
-    return res.json({
-      ok: true,
-      passwordReset: true,
-      linked: false,
-      canResumeGoogleLink: linkMatchesUser,
-      next: linkMatchesUser ? pendingLink.next : "/explore",
-    });
-  } catch (err) {
-    return next(err);
   }
 });
 

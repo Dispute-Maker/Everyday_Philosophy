@@ -5,12 +5,7 @@ import { MobileBottomNav } from "./components/MobileBottomNav";
 import { Navbar } from "./components/Navbar";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { ArticlePage } from "./pages/ArticlePage";
-import {
-  ForgotPasswordPage,
-  ResetPasswordPage,
-  SignInPage,
-  SignUpPage,
-} from "./pages/AuthPages";
+import { SignInPage, SignUpPage } from "./pages/AuthPages";
 import { BookmarksPage } from "./pages/BookmarksPage";
 import { EditProfilePage } from "./pages/EditProfilePage";
 import { ExplorePage } from "./pages/ExplorePage";
@@ -57,12 +52,7 @@ function getPageThemeForPath(pathname: string): string {
   ) {
     return "explore";
   }
-  if (
-    pathname === "/user/signin" ||
-    pathname === "/user/signup" ||
-    pathname === "/user/forgot-password" ||
-    pathname === "/user/reset-password"
-  ) {
+  if (pathname === "/user/signin" || pathname === "/user/signup") {
     return "auth";
   }
   return "profile";
@@ -141,8 +131,6 @@ export function App() {
 
         <Route path="/user/signin" element={<SignInPage />} />
         <Route path="/user/signup" element={<SignUpPage />} />
-        <Route path="/user/forgot-password" element={<ForgotPasswordPage />} />
-        <Route path="/user/reset-password" element={<ResetPasswordPage />} />
 
         <Route
           path="/user/dashboard"

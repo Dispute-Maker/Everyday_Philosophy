@@ -40,8 +40,6 @@ function shouldNotifyUnauthorized(url: string): boolean {
     url.startsWith("/api/auth/signin") ||
     url.startsWith("/api/auth/signup") ||
     url.startsWith("/api/auth/google") ||
-    url.startsWith("/api/auth/forgot-password") ||
-    url.startsWith("/api/auth/reset-password") ||
     url.startsWith("/api/auth/logout")
   ) {
     return false;
@@ -131,7 +129,12 @@ export const api = {
   },
 
   signin(data: { email: string; password: string }) {
-    return request<{ user: AuthUser }>("/api/auth/signin", {
+    return request<{
+      user: AuthUser;
+      linked?: boolean;
+      next?: string;
+      linkWarning?: string;
+    }>("/api/auth/signin", {
       method: "POST",
       body: JSON.stringify(data),
     });
@@ -168,49 +171,6 @@ export const api = {
   cancelGoogleLink() {
     return request<{ ok: boolean }>("/api/auth/google/link/cancel", {
       method: "POST",
-    });
-  },
-
-  requestPasswordReset(payload: {
-    email: string;
-    link?: "google";
-    next?: string;
-  }) {
-    return request<{ ok: boolean; message: string }>(
-      "/api/auth/forgot-password",
-      {
-        method: "POST",
-        body: JSON.stringify(payload),
-      }
-    );
-  },
-
-  validatePasswordResetToken(token: string) {
-    return request<{
-      valid: boolean;
-      email?: string;
-      canResumeGoogleLink?: boolean;
-      next?: string;
-      error?: string;
-    }>(`/api/auth/reset-password/validate?token=${encodeURIComponent(token)}`);
-  },
-
-  resetPassword(payload: {
-    token: string;
-    newPassword: string;
-    resumeGoogleLink?: boolean;
-  }) {
-    return request<{
-      ok: boolean;
-      passwordReset: boolean;
-      linked: boolean;
-      canResumeGoogleLink?: boolean;
-      next?: string;
-      user?: AuthUser;
-      error?: string;
-    }>("/api/auth/reset-password", {
-      method: "POST",
-      body: JSON.stringify(payload),
     });
   },
 

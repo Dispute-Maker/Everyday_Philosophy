@@ -77,15 +77,7 @@ function getGoogleOAuthConfig() {
     typeof process.env.GOOGLE_CALLBACK_URL === "string"
       ? process.env.GOOGLE_CALLBACK_URL.trim()
       : "";
-  const appUrl =
-    typeof process.env.APP_URL === "string"
-      ? process.env.APP_URL.trim().replace(/\/+$/, "")
-      : "";
-
   let callbackUrl = explicitCallback;
-  if (!callbackUrl && appUrl) {
-    callbackUrl = `${appUrl}/api/auth/google/callback`;
-  }
   if (!callbackUrl && !isStrictProduction()) {
     const port = process.env.PORT || 3000;
     callbackUrl = `http://localhost:${port}/api/auth/google/callback`;

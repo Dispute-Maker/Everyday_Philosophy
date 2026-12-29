@@ -15,7 +15,15 @@ interface AuthContextValue {
   loading: boolean;
   refreshUser: () => Promise<AuthUser | null>;
   setUser: (user: AuthUser | null) => void;
-  signin: (email: string, password: string) => Promise<AuthUser | null>;
+  signin: (
+    email: string,
+    password: string
+  ) => Promise<{
+    user: AuthUser | null;
+    linked?: boolean;
+    next?: string;
+    linkWarning?: string;
+  }>;
   signup: (
     fullName: string,
     email: string,
@@ -121,7 +129,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const nextUser = data.user || null;
     setUserState(nextUser);
     setLoading(false);
-    return nextUser;
+    return {
+      user: nextUser,
+      linked: data.linked,
+      next: data.next,
+      linkWarning: data.linkWarning,
+    };
   }, []);
 
   const signup = useCallback(

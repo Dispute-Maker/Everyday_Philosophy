@@ -13,7 +13,7 @@ interface GoogleSignInButtonProps {
 const GOOGLE_ERROR_MESSAGES: Record<string, string> = {
   google_cancelled: "Google sign-in was cancelled.",
   google_account_exists:
-    "An account with this email already exists. Sign in to your existing account to link Google.",
+    "An account with this email already exists. Enter your password below to sign in and link Google.",
   google_account_mismatch:
     "This email is already linked to a different Google account.",
   google_unverified_email:
