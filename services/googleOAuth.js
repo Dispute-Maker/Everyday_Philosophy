@@ -13,6 +13,9 @@ const GOOGLE_ISSUERS = new Set([
 const STATE_COOKIE_NAME = "ep_google_oauth";
 const STATE_COOKIE_PATH = "/api/auth/google/callback";
 const STATE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const LINK_COOKIE_NAME = "ep_google_link";
+const LINK_COOKIE_PATH = "/api/auth";
+const LINK_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const GOOGLE_HTTP_TIMEOUT_MS = 10000;
 
 function isStrictProduction() {
@@ -28,6 +31,13 @@ function deriveStateHmacKey() {
   return crypto
     .createHmac("sha256", getJwtSigningSecret())
     .update("ep-google-oauth-state-v1", "utf8")
+    .digest();
+}
+
+function deriveLinkHmacKey() {
+  return crypto
+    .createHmac("sha256", getJwtSigningSecret())
+    .update("ep-google-oauth-link-v1", "utf8")
     .digest();
 }
 
@@ -253,6 +263,133 @@ function clearStateCookie(res, req, mode = "redirect") {
   }
 }
 
+function createSignedLinkToken({ googleId, email, profileImageURL, nextPath }) {
+  const cleanGoogleId = typeof googleId === "string" ? googleId.trim() : "";
+  const cleanEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+  if (!cleanGoogleId || !cleanEmail) {
+    throw new Error("Cannot create Google link token without verified identity.");
+  }
+  const safeAvatar = sanitizeMediaUrl(
+    typeof profileImageURL === "string" ? profileImageURL : "",
+    "/images/default.png"
+  );
+  const exp = Date.now() + LINK_TTL_MS;
+  const payload = {
+    purpose: "google_link",
+    nonce: crypto.randomBytes(16).toString("hex"),
+    googleId: cleanGoogleId,
+    email: cleanEmail,
+    profileImageURL: safeAvatar,
+    next: sanitizeRelativeNextUrl(nextPath, "/explore"),
+    exp,
+  };
+  const encodedPayload = base64UrlEncode(JSON.stringify(payload));
+  const signature = base64UrlEncode(
+    crypto
+      .createHmac("sha256", deriveLinkHmacKey())
+      .update(encodedPayload, "utf8")
+      .digest()
+  );
+  return {
+    cookieValue: `${encodedPayload}.${signature}`,
+    expiresAt: exp,
+  };
+}
+
+function verifySignedLinkToken(cookieValue) {
+  if (typeof cookieValue !== "string" || !cookieValue.includes(".")) {
+    return null;
+  }
+  const parts = cookieValue.split(".");
+  if (parts.length !== 2) return null;
+  const [encodedPayload, providedSig] = parts;
+  if (!encodedPayload || !providedSig) return null;
+
+  const expectedSig = base64UrlEncode(
+    crypto
+      .createHmac("sha256", deriveLinkHmacKey())
+      .update(encodedPayload, "utf8")
+      .digest()
+  );
+  if (!safeEqualUtf8(expectedSig, providedSig)) {
+    return null;
+  }
+
+  let parsed;
+  try {
+    const raw = base64UrlDecode(encodedPayload);
+    if (!raw) return null;
+    parsed = JSON.parse(raw.toString("utf8"));
+  } catch {
+    return null;
+  }
+
+  if (
+    !parsed ||
+    typeof parsed !== "object" ||
+    parsed.purpose !== "google_link" ||
+    typeof parsed.googleId !== "string" ||
+    !parsed.googleId.trim() ||
+    typeof parsed.email !== "string" ||
+    !parsed.email.trim() ||
+    typeof parsed.exp !== "number"
+  ) {
+    return null;
+  }
+
+  if (parsed.exp < Date.now()) {
+    return null;
+  }
+
+  return {
+    googleId: parsed.googleId.trim(),
+    email: parsed.email.trim().toLowerCase(),
+    profileImageURL: sanitizeMediaUrl(
+      typeof parsed.profileImageURL === "string" ? parsed.profileImageURL : "",
+      "/images/default.png"
+    ),
+    next: sanitizeRelativeNextUrl(parsed.next, "/explore"),
+    expiresAt: parsed.exp,
+  };
+}
+
+function getLinkCookieOptions(req, mode = "redirect") {
+  const isHttps =
+    isStrictProduction() ||
+    Boolean(req && (req.secure || req.headers["x-forwarded-proto"] === "https"));
+
+  if (isHttps) {
+    return {
+      httpOnly: true,
+      secure: true,
+      sameSite: mode === "popup" ? "none" : "lax",
+      path: LINK_COOKIE_PATH,
+      maxAge: LINK_TTL_MS,
+    };
+  }
+
+  return {
+    httpOnly: true,
+    sameSite: "lax",
+    path: LINK_COOKIE_PATH,
+    maxAge: LINK_TTL_MS,
+  };
+}
+
+function clearLinkCookie(res, req, mode = "redirect") {
+  const opts = getLinkCookieOptions(req, mode);
+  delete opts.maxAge;
+  res.clearCookie(LINK_COOKIE_NAME, opts);
+  if (opts.secure) {
+    res.clearCookie(LINK_COOKIE_NAME, {
+      httpOnly: true,
+      secure: true,
+      sameSite: mode === "popup" ? "lax" : "none",
+      path: LINK_COOKIE_PATH,
+    });
+  }
+}
+
 function buildGoogleAuthorizationUrl({
   clientId,
   callbackUrl,
@@ -428,23 +565,39 @@ async function exchangeCodeForGoogleProfile({
   };
 }
 
-function renderGooglePopupCallbackHtml({ success, next = "/explore", errorCode = "", errorMessage = "" }) {
+function renderGooglePopupCallbackHtml({
+  success,
+  next = "/explore",
+  errorCode = "",
+  errorMessage = "",
+  canLink = false,
+}) {
   const safeNext = sanitizeRelativeNextUrl(next, "/explore");
+  const fallbackParams = new URLSearchParams({ error: errorCode || "google_failed" });
+  if (canLink) {
+    fallbackParams.set("link", "google");
+  }
+  if (safeNext && safeNext !== "/explore") {
+    fallbackParams.set("next", safeNext);
+  }
   const fallbackHref = success
     ? safeNext
-    : `/user/signin?error=${encodeURIComponent(errorCode || "google_failed")}`;
+    : `/user/signin?${fallbackParams.toString()}`;
   const payload = success
     ? { type: "OAUTH_AUTH_SUCCESS", next: safeNext }
     : {
         type: "OAUTH_AUTH_ERROR",
         error: errorCode || "google_failed",
         message: errorMessage || "Unable to sign in with Google.",
+        ...(canLink ? { canLink: true, next: safeNext } : {}),
       };
   const safeJson = JSON.stringify(payload).replace(/</g, "\\u003c");
   const safeFallbackJson = JSON.stringify(fallbackHref).replace(/</g, "\\u003c");
   const statusText = success
     ? "Signed in with Google. Closing this window…"
-    : "Google sign-in could not be completed. You may close this window.";
+    : canLink
+      ? "An account already exists for this email. Returning to sign in…"
+      : "Google sign-in could not be completed. You may close this window.";
 
   return `<!doctype html>
 <html lang="en">
@@ -475,12 +628,17 @@ function renderGooglePopupCallbackHtml({ success, next = "/explore", errorCode =
 
 module.exports = {
   STATE_COOKIE_NAME,
+  LINK_COOKIE_NAME,
   getGoogleOAuthConfig,
   createSignedOAuthState,
   verifySignedOAuthState,
   decodeSignedStateMetadata,
   getStateCookieOptions,
   clearStateCookie,
+  createSignedLinkToken,
+  verifySignedLinkToken,
+  getLinkCookieOptions,
+  clearLinkCookie,
   buildGoogleAuthorizationUrl,
   exchangeCodeForGoogleProfile,
   renderGooglePopupCallbackHtml,

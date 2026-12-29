@@ -54,12 +54,17 @@ const {
 const { logDiagnosticEvent } = require("../services/observability");
 const {
   STATE_COOKIE_NAME,
+  LINK_COOKIE_NAME,
   getGoogleOAuthConfig,
   createSignedOAuthState,
   verifySignedOAuthState,
   decodeSignedStateMetadata,
   getStateCookieOptions,
   clearStateCookie,
+  createSignedLinkToken,
+  verifySignedLinkToken,
+  getLinkCookieOptions,
+  clearLinkCookie,
   buildGoogleAuthorizationUrl,
   exchangeCodeForGoogleProfile,
   renderGooglePopupCallbackHtml,
@@ -374,8 +379,13 @@ router.post("/auth/logout", (req, res) => {
   return res.json({ ok: true });
 });
 
-function buildSignInErrorRedirect(errorCode, nextPath) {
+function buildSignInErrorRedirect(errorCode, nextPath, extraParams = {}) {
   const params = new URLSearchParams({ error: errorCode });
+  for (const [k, v] of Object.entries(extraParams)) {
+    if (typeof v === "string" && v) {
+      params.set(k, v);
+    }
+  }
   const safeNext = sanitizeRelativeNextUrl(nextPath, "/explore");
   if (safeNext && safeNext !== "/explore") {
     params.set("next", safeNext);
@@ -383,7 +393,10 @@ function buildSignInErrorRedirect(errorCode, nextPath) {
   return `/user/signin?${params.toString()}`;
 }
 
-function sendGoogleCallbackError(res, { mode, next, errorCode, errorMessage, status = 400 }) {
+function sendGoogleCallbackError(
+  res,
+  { mode, next, errorCode, errorMessage, status = 400, canLink = false }
+) {
   if (mode === "popup") {
     return res
       .status(status)
@@ -394,10 +407,17 @@ function sendGoogleCallbackError(res, { mode, next, errorCode, errorMessage, sta
           next,
           errorCode,
           errorMessage,
+          canLink,
         })
       );
   }
-  return res.redirect(buildSignInErrorRedirect(errorCode, next));
+  return res.redirect(
+    buildSignInErrorRedirect(
+      errorCode,
+      next,
+      canLink ? { link: "google" } : {}
+    )
+  );
 }
 
 router.get("/auth/google", authRateLimiter, (req, res) => {
@@ -535,9 +555,31 @@ router.get(
         let errorCode = "google_failed";
         let errorMessage = "Unable to complete Google sign-in.";
         if (result.code === "EMAIL_EXISTS_LOCAL") {
-          errorCode = "google_account_exists";
-          errorMessage =
-            "An account with this email already exists. Please sign in with your email and password.";
+          const { cookieValue } = createSignedLinkToken({
+            googleId: profile.googleId,
+            email: profile.email,
+            profileImageURL: profile.profileImageURL,
+            nextPath: verifiedState.next,
+          });
+          res.cookie(
+            LINK_COOKIE_NAME,
+            cookieValue,
+            getLinkCookieOptions(req, verifiedState.mode)
+          );
+          logDiagnosticEvent("warn", "google_oauth_link_required", req, {
+            status: 409,
+            stage: "google_oauth_account",
+            authResult: "google_account_exists",
+          });
+          return sendGoogleCallbackError(res, {
+            mode: verifiedState.mode,
+            next: verifiedState.next,
+            errorCode: "google_account_exists",
+            errorMessage:
+              "An account with this email already exists. Sign in with your password to link Google.",
+            status: 409,
+            canLink: true,
+          });
         } else if (result.code === "GOOGLE_ACCOUNT_MISMATCH") {
           errorCode = "google_account_mismatch";
           errorMessage =
@@ -618,6 +660,132 @@ router.get(
     }
   }
 );
+
+router.get("/auth/google/link/status", (req, res) => {
+  const rawCookie = req.cookies ? req.cookies[LINK_COOKIE_NAME] : "";
+  if (!rawCookie) {
+    return res.json({ pending: false, expired: false });
+  }
+  const verified = verifySignedLinkToken(rawCookie);
+  if (!verified) {
+    clearLinkCookie(res, req);
+    return res.json({ pending: false, expired: true });
+  }
+  return res.json({
+    pending: true,
+    email: verified.email,
+    next: verified.next,
+    expiresAt: verified.expiresAt,
+  });
+});
+
+router.post("/auth/google/link/cancel", (req, res) => {
+  clearLinkCookie(res, req);
+  return res.json({ ok: true });
+});
+
+router.post("/auth/google/link", authRateLimiter, async (req, res, next) => {
+  if (req.rateLimitExceeded) {
+    return res.status(429).json({ error: req.rateLimitExceeded.message });
+  }
+
+  const rawCookie = req.cookies ? req.cookies[LINK_COOKIE_NAME] : "";
+  const pending = verifySignedLinkToken(rawCookie);
+  if (!pending) {
+    clearLinkCookie(res, req);
+    logDiagnosticEvent("warn", "google_link_state_expired", req, {
+      status: 400,
+      stage: "google_link",
+      authResult: "link_state_expired",
+    });
+    return res.status(400).json({
+      error:
+        "Your Google account-linking session has expired. Please try Continue with Google again.",
+      code: "LINK_STATE_EXPIRED",
+    });
+  }
+
+  const password =
+    typeof req.body.password === "string" ? req.body.password : "";
+  if (!password) {
+    return res.status(400).json({
+      error: "Please enter the password for your existing account.",
+    });
+  }
+
+  // Never trust client-supplied googleId or redirect linking to a different email.
+  const suppliedEmail =
+    typeof req.body.email === "string"
+      ? req.body.email.trim().toLowerCase()
+      : "";
+  if (suppliedEmail && suppliedEmail !== pending.email) {
+    return res.status(400).json({
+      error:
+        "Please sign in with the email address matching your Google account to link them.",
+    });
+  }
+
+  try {
+    const token = await User.matchPasswordAndGenerateToken(
+      pending.email,
+      password
+    );
+    const payload = validateToken(token);
+
+    const linkResult = await User.linkGoogleToLocalUser({
+      userId: payload._id,
+      googleId: pending.googleId,
+      email: pending.email,
+      profileImageURL: pending.profileImageURL,
+    });
+
+    if (!linkResult.ok) {
+      clearLinkCookie(res, req);
+      let status = 409;
+      let message = "Unable to link this Google account. Please try again.";
+      if (linkResult.code === "GOOGLE_ACCOUNT_MISMATCH") {
+        message =
+          "This email is already linked to a different Google account.";
+      } else if (linkResult.code === "DUPLICATE_GOOGLE_ID") {
+        message =
+          "This Google account is already linked to another user account.";
+      } else if (linkResult.code === "ACCOUNT_NOT_FOUND") {
+        status = 404;
+        message = "We could not find an eligible account to link.";
+      }
+      logDiagnosticEvent("warn", "google_link_rejected", req, {
+        status,
+        stage: "google_link",
+        authResult: linkResult.code,
+      });
+      return res.status(status).json({ error: message, code: linkResult.code });
+    }
+
+    clearLinkCookie(res, req);
+    const freshToken = createTokenForUser(linkResult.user);
+    setAuthCookie(res, req, freshToken);
+
+    return res.json({
+      ok: true,
+      linked: true,
+      next: pending.next,
+      user: serializePrivateUser(linkResult.user),
+    });
+  } catch (err) {
+    if (isDatabaseUnavailableError(err)) {
+      return next(err);
+    }
+    logDiagnosticEvent("warn", "google_link_bad_password", req, {
+      status: 401,
+      stage: "google_link",
+      authResult: "invalid_credentials",
+    });
+    // Keep the linking cookie intact so the user can retry their password.
+    return res.status(401).json({
+      error: "Incorrect password. Please try again.",
+    });
+  }
+});
 
 // ==================== DISCOVERY & POSTS ====================
 

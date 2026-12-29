@@ -1128,7 +1128,12 @@ test("Google OAuth: registration, returning login, collision safety, cancellatio
     );
     assert.equal(colCallback.status, 302);
     assert.match(colCallback.location, /error=google_account_exists/);
+    assert.match(colCallback.location, /link=google/);
     assert.equal(collisionJar.get("token"), "", "Collision must not issue a session cookie");
+    assert.ok(
+      collisionJar.get("ep_google_link"),
+      "Collision must issue a short-lived signed HttpOnly linking cookie"
+    );
 
     // Existing email/password login still works unchanged
     const verifyLocal = await apiFetch("/api/auth/signin", {
@@ -1188,3 +1193,330 @@ test("Google OAuth: registration, returning login, collision safety, cancellatio
     else process.env.GOOGLE_CALLBACK_URL = origCallbackUrl;
   }
 });
+
+test("Google account linking: successful link, wrong password, spoofed payload, expired state, duplicate googleId, cancel, and dual sign-in", async () => {
+  const crypto = require("node:crypto");
+  const { memoryStore } = require("../services/memoryStore");
+  const { getJwtSigningSecret } = require("../services/authentication");
+
+  const origClientId = process.env.GOOGLE_CLIENT_ID;
+  const origClientSecret = process.env.GOOGLE_CLIENT_SECRET;
+  const origCallbackUrl = process.env.GOOGLE_CALLBACK_URL;
+  const origFetch = globalThis.fetch;
+
+  const testClientId = "test-link-client-id.apps.googleusercontent.com";
+  const testClientSecret = "test-link-client-secret-not-real";
+  const testCallbackUrl = "https://everydayphilosophy.vercel.app/api/auth/google/callback";
+
+  let nextGoogleProfile = null;
+
+  try {
+    process.env.GOOGLE_CLIENT_ID = testClientId;
+    process.env.GOOGLE_CLIENT_SECRET = testClientSecret;
+    process.env.GOOGLE_CALLBACK_URL = testCallbackUrl;
+
+    globalThis.fetch = async (url, options = {}) => {
+      const target = String(url);
+      if (target === "https://oauth2.googleapis.com/token") {
+        const nowSec = Math.floor(Date.now() / 1000);
+        return new Response(
+          JSON.stringify({
+            access_token: "test-link-access-token",
+            token_type: "Bearer",
+            expires_in: 3600,
+            id_token: buildFakeIdToken({
+              iss: "https://accounts.google.com",
+              aud: testClientId,
+              exp: nowSec + 3600,
+              sub: nextGoogleProfile.sub,
+              email: nextGoogleProfile.email,
+              email_verified: nextGoogleProfile.email_verified,
+              name: nextGoogleProfile.name,
+              picture: nextGoogleProfile.picture,
+            }),
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (target === "https://openidconnect.googleapis.com/v1/userinfo") {
+        return new Response(JSON.stringify(nextGoogleProfile), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return origFetch(url, options);
+    };
+
+    // Create an existing email/password account with rich profile data, post, comment, and bookmark
+    const seedJar = makeCookieJar();
+    const signup = await apiFetch("/api/auth/signup", {
+      method: "POST",
+      jar: seedJar,
+      body: {
+        fullName: "Seneca Existing",
+        email: "link-target@example.com",
+        password: "ExistingPassword123!",
+      },
+    });
+    assert.equal(signup.status, 201);
+    const existingUserId = signup.data.user._id;
+
+    const profForm = new FormData();
+    profForm.append("fullName", "Seneca Existing");
+    profForm.append("penName", "Stoic Pen");
+    profForm.append("preferredAuthorIdentity", "pen");
+    profForm.append("bio", "Preserved bio before linking.");
+    const profUpdate = await apiFetch("/api/me/profile", {
+      method: "PATCH",
+      jar: seedJar,
+      body: profForm,
+    });
+    assert.equal(profUpdate.status, 200);
+
+    const postForm = new FormData();
+    postForm.append("title", "Essay Before Google Link");
+    postForm.append("body", "This essay must survive account linking without any changes.");
+    postForm.append("theme", "everyday-life");
+    postForm.append("status", "published");
+    const createdPost = await apiFetch("/api/posts", {
+      method: "POST",
+      jar: seedJar,
+      body: postForm,
+    });
+    assert.equal(createdPost.status, 201);
+    const postId = createdPost.data.post._id;
+
+    const bookmarkRes = await apiFetch(`/api/posts/${postId}/bookmark`, {
+      method: "POST",
+      jar: seedJar,
+    });
+    assert.equal(bookmarkRes.status, 200);
+
+    const commentRes = await apiFetch(`/api/posts/${postId}/comments`, {
+      method: "POST",
+      jar: seedJar,
+      body: { content: "My preserved reflection comment." },
+    });
+    assert.equal(commentRes.status, 201);
+
+    // Log out before initiating Google Sign-In collision
+    await apiFetch("/api/auth/logout", { method: "POST", jar: seedJar });
+    assert.equal(seedJar.get("token"), "");
+
+    // Trigger Google Sign-In with matching verified email
+    const linkJar = makeCookieJar();
+    const startRes = await rawGetManual("/api/auth/google?next=%2Fuser%2Fdashboard", linkJar);
+    assert.equal(startRes.status, 302);
+    const state = new URL(startRes.location).searchParams.get("state");
+
+    nextGoogleProfile = {
+      sub: "google-sub-linked-seneca-555",
+      email: "link-target@example.com",
+      email_verified: true,
+      name: "Seneca Google Profile",
+      picture: "https://lh3.googleusercontent.com/a/seneca-photo",
+    };
+
+    const cbRes = await rawGetManual(
+      `/api/auth/google/callback?code=code-link-1&state=${encodeURIComponent(state)}`,
+      linkJar
+    );
+    assert.equal(cbRes.status, 302);
+    assert.match(cbRes.location, /error=google_account_exists/);
+    assert.match(cbRes.location, /link=google/);
+    assert.match(cbRes.location, /next=%2Fuser%2Fdashboard/);
+    assert.equal(linkJar.get("token"), "", "Must not auto-link or issue session before password verification");
+    assert.ok(linkJar.get("ep_google_link"), "Signed HttpOnly linking cookie must be set");
+
+    const linkStatus = await apiFetch("/api/auth/google/link/status", { jar: linkJar });
+    assert.equal(linkStatus.status, 200);
+    assert.equal(linkStatus.data.pending, true);
+    assert.equal(linkStatus.data.email, "link-target@example.com");
+    assert.equal(linkStatus.data.next, "/user/dashboard");
+    assert.equal(linkStatus.data.googleId, undefined, "Raw googleId must never be exposed");
+
+    // Wrong password returns 401 and keeps linking session intact for retry
+    const badPwdRes = await apiFetch("/api/auth/google/link", {
+      method: "POST",
+      jar: linkJar,
+      body: { password: "WrongPassword999!" },
+    });
+    assert.equal(badPwdRes.status, 401);
+    assert.equal(linkJar.get("token"), "");
+    assert.ok(linkJar.get("ep_google_link"), "Linking cookie must remain active after bad password");
+
+    // Spoofed email in body is rejected
+    const spoofEmailRes = await apiFetch("/api/auth/google/link", {
+      method: "POST",
+      jar: linkJar,
+      body: {
+        email: "someone-else@example.com",
+        googleId: "attacker-google-id",
+        password: "ExistingPassword123!",
+      },
+    });
+    assert.equal(spoofEmailRes.status, 400);
+    assert.equal(linkJar.get("token"), "");
+
+    // Expired/tampered linking state returns 400 LINK_STATE_EXPIRED
+    const expiredJar = makeCookieJar();
+    const expiredPayload = Buffer.from(
+      JSON.stringify({
+        purpose: "google_link",
+        nonce: "expired-nonce",
+        googleId: "google-sub-linked-seneca-555",
+        email: "link-target@example.com",
+        profileImageURL: "/images/default.png",
+        next: "/explore",
+        exp: Date.now() - 60 * 1000,
+      })
+    ).toString("base64url");
+    const linkKey = crypto
+      .createHmac("sha256", getJwtSigningSecret())
+      .update("ep-google-oauth-link-v1", "utf8")
+      .digest();
+    const expiredSig = crypto
+      .createHmac("sha256", linkKey)
+      .update(expiredPayload, "utf8")
+      .digest("base64url");
+    expiredJar.set("ep_google_link", `${expiredPayload}.${expiredSig}`);
+
+    const expiredRes = await apiFetch("/api/auth/google/link", {
+      method: "POST",
+      jar: expiredJar,
+      body: { password: "ExistingPassword123!" },
+    });
+    assert.equal(expiredRes.status, 400);
+    assert.equal(expiredRes.data.code, "LINK_STATE_EXPIRED");
+    assert.equal(expiredJar.get("token"), "");
+    assert.equal(expiredJar.get("ep_google_link"), "", "Expired link cookie must be cleared");
+
+    // Correct password links the verified Google account (ignoring any spoofed googleId in body)
+    const usersBeforeCount = memoryStore.users.filter(
+      (u) => u.email === "link-target@example.com"
+    ).length;
+    assert.equal(usersBeforeCount, 1);
+
+    const linkOk = await apiFetch("/api/auth/google/link", {
+      method: "POST",
+      jar: linkJar,
+      body: {
+        password: "ExistingPassword123!",
+        googleId: "attacker-ignored-google-id",
+      },
+    });
+    assert.equal(linkOk.status, 200);
+    assert.equal(linkOk.data.linked, true);
+    assert.equal(linkOk.data.next, "/user/dashboard");
+    assert.equal(linkOk.data.user._id, existingUserId);
+    assert.equal(linkOk.data.user.penName, "Stoic Pen");
+    assert.equal(linkOk.data.user.preferredAuthorIdentity, "pen");
+    assert.equal(linkOk.data.user.bio, "Preserved bio before linking.");
+    assert.equal(linkOk.data.user.googleId, undefined);
+    assert.ok(linkJar.get("token"), "Session cookie must be issued after linking");
+    assert.equal(linkJar.get("ep_google_link"), "", "Linking cookie must be cleared after success");
+
+    // Confirm no duplicate account and exact stored googleId matches server-verified value
+    const matchingUsers = memoryStore.users.filter(
+      (u) => u.email === "link-target@example.com"
+    );
+    assert.equal(matchingUsers.length, 1);
+    assert.equal(matchingUsers[0].googleId, "google-sub-linked-seneca-555");
+
+    // Preserved writings, bookmarks, and comments
+    const writingsAfter = await apiFetch("/api/me/writings", { jar: linkJar });
+    assert.equal(writingsAfter.status, 200);
+    assert.ok(writingsAfter.data.published.some((p) => p._id === postId));
+    const bookmarksAfter = await apiFetch("/api/me/bookmarks", { jar: linkJar });
+    assert.equal(bookmarksAfter.status, 200);
+    assert.ok(bookmarksAfter.data.posts.some((p) => p._id === postId));
+    const commentsAfter = await apiFetch(`/api/posts/${postId}/comments`);
+    assert.equal(commentsAfter.status, 200);
+    assert.ok(
+      commentsAfter.data.comments.some((c) => c.content === "My preserved reflection comment.")
+    );
+
+    // Log out and confirm BOTH password login AND returning Google login work with same _id
+    await apiFetch("/api/auth/logout", { method: "POST", jar: linkJar });
+
+    const pwdAgain = await apiFetch("/api/auth/signin", {
+      method: "POST",
+      jar: linkJar,
+      body: { email: "link-target@example.com", password: "ExistingPassword123!" },
+    });
+    assert.equal(pwdAgain.status, 200);
+    assert.equal(pwdAgain.data.user._id, existingUserId);
+    await apiFetch("/api/auth/logout", { method: "POST", jar: linkJar });
+
+    const gStart2 = await rawGetManual("/api/auth/google?next=%2Fexplore", linkJar);
+    const gState2 = new URL(gStart2.location).searchParams.get("state");
+    const gCb2 = await rawGetManual(
+      `/api/auth/google/callback?code=code-link-return&state=${encodeURIComponent(gState2)}`,
+      linkJar
+    );
+    assert.equal(gCb2.status, 302);
+    assert.equal(gCb2.location, "/explore");
+    const gMe2 = await apiFetch("/api/auth/me", { jar: linkJar });
+    assert.equal(gMe2.status, 200);
+    assert.equal(gMe2.data.user._id, existingUserId);
+    assert.equal(gMe2.data.user.penName, "Stoic Pen");
+
+    // Duplicate googleId safety: cannot link already-linked Google ID onto a different account
+    const otherSignup = await apiFetch("/api/auth/signup", {
+      method: "POST",
+      body: {
+        fullName: "Second Local User",
+        email: "second-local@example.com",
+        password: "SecondPassword123!",
+      },
+    });
+    assert.equal(otherSignup.status, 201);
+
+    const dupJar = makeCookieJar();
+    const dupPayload = Buffer.from(
+      JSON.stringify({
+        purpose: "google_link",
+        nonce: "dup-nonce",
+        googleId: "google-sub-linked-seneca-555",
+        email: "second-local@example.com",
+        profileImageURL: "/images/default.png",
+        next: "/explore",
+        exp: Date.now() + 5 * 60 * 1000,
+      })
+    ).toString("base64url");
+    const dupSig = crypto
+      .createHmac("sha256", linkKey)
+      .update(dupPayload, "utf8")
+      .digest("base64url");
+    dupJar.set("ep_google_link", `${dupPayload}.${dupSig}`);
+
+    const dupRes = await apiFetch("/api/auth/google/link", {
+      method: "POST",
+      jar: dupJar,
+      body: { password: "SecondPassword123!" },
+    });
+    assert.equal(dupRes.status, 409);
+    assert.equal(dupRes.data.code, "DUPLICATE_GOOGLE_ID");
+    assert.equal(dupJar.get("token"), "");
+    assert.equal(dupJar.get("ep_google_link"), "");
+
+    // Cancel endpoint clears pending link cookie
+    const cancelLinkJar = makeCookieJar();
+    cancelLinkJar.set("ep_google_link", `${dupPayload}.${dupSig}`);
+    const cancelLinkRes = await apiFetch("/api/auth/google/link/cancel", {
+      method: "POST",
+      jar: cancelLinkJar,
+    });
+    assert.equal(cancelLinkRes.status, 200);
+    assert.equal(cancelLinkJar.get("ep_google_link"), "");
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origClientId === undefined) delete process.env.GOOGLE_CLIENT_ID;
+    else process.env.GOOGLE_CLIENT_ID = origClientId;
+    if (origClientSecret === undefined) delete process.env.GOOGLE_CLIENT_SECRET;
+    else process.env.GOOGLE_CLIENT_SECRET = origClientSecret;
+    if (origCallbackUrl === undefined) delete process.env.GOOGLE_CALLBACK_URL;
+    else process.env.GOOGLE_CALLBACK_URL = origCallbackUrl;
+  }
+});
+

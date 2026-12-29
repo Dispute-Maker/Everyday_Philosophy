@@ -1,6 +1,6 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { ApiError } from "../api/client";
+import { api, ApiError } from "../api/client";
 import {
   GoogleSignInButton,
   getGoogleErrorMessage,
@@ -122,14 +122,20 @@ function AuthEmblem() {
 }
 
 export function SignInPage() {
-  const { user, signin } = useAuth();
+  const { user, signin, setUser } = useAuth();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const safeNext = sanitizeNextPath(searchParams.get("next"), "/explore");
+  const errorParam = searchParams.get("error");
+  const isCollisionParam =
+    errorParam === "google_account_exists" ||
+    searchParams.get("link") === "google";
   const showAuthNotice = searchParams.get("reason") === "auth";
   const showCreatedNotice = searchParams.get("created") === "1";
-  const oauthErrorMessage = getGoogleErrorMessage(searchParams.get("error"));
+  const oauthErrorMessage = isCollisionParam
+    ? null
+    : getGoogleErrorMessage(errorParam);
   const signupHref =
     safeNext && safeNext !== "/explore"
       ? `/user/signup?next=${encodeURIComponent(safeNext)}`
@@ -138,9 +144,50 @@ export function SignInPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(oauthErrorMessage);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [showCollisionCard, setShowCollisionCard] = useState(isCollisionParam);
+  const [linkEmail, setLinkEmail] = useState<string | null>(null);
+  const [linkNext, setLinkNext] = useState<string>(safeNext);
+  const [linkStep, setLinkStep] = useState<"prompt" | "verify">("prompt");
+  const [checkingLink, setCheckingLink] = useState(isCollisionParam);
+  const emailInputRef = useRef<HTMLInputElement | null>(null);
+  const passwordSectionRef = useRef<HTMLDivElement | null>(null);
+
   const isBusy = submitting || googleLoading;
+  const hasActiveLinkSession = Boolean(linkEmail);
+
+  async function refreshLinkStatus() {
+    setCheckingLink(true);
+    try {
+      const status = await api.getGoogleLinkStatus();
+      if (status.pending && status.email) {
+        setLinkEmail(status.email);
+        setLinkNext(sanitizeNextPath(status.next || safeNext, "/explore"));
+        setShowCollisionCard(true);
+        setError(null);
+        setStatusMessage(null);
+      } else {
+        setLinkEmail(null);
+        if (status.expired) {
+          setShowCollisionCard(false);
+          setLinkStep("prompt");
+          setError(
+            "Your Google account-linking session has expired. Please try Continue with Google again or sign in with your password."
+          );
+        } else if (isCollisionParam) {
+          setShowCollisionCard(true);
+        }
+      }
+    } catch {
+      if (isCollisionParam) {
+        setShowCollisionCard(true);
+      }
+    } finally {
+      setCheckingLink(false);
+    }
+  }
 
   useEffect(() => {
     if (oauthErrorMessage) {
@@ -149,15 +196,122 @@ export function SignInPage() {
   }, [oauthErrorMessage]);
 
   useEffect(() => {
-    if (user) {
-      navigate(safeNext, { replace: true });
+    if (isCollisionParam) {
+      setShowCollisionCard(true);
+      setLinkStep("prompt");
+      void refreshLinkStatus();
     }
-  }, [user, navigate, safeNext]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isCollisionParam]);
+
+  useEffect(() => {
+    if (user) {
+      navigate(linkNext || safeNext, { replace: true });
+    }
+  }, [user, navigate, linkNext, safeNext]);
+
+  function focusPasswordInput() {
+    window.setTimeout(() => {
+      const input = passwordSectionRef.current?.querySelector("input");
+      if (input instanceof HTMLInputElement) {
+        input.focus();
+      }
+    }, 30);
+  }
+
+  function handleContinueToExistingAccount() {
+    setError(null);
+    setStatusMessage(null);
+    if (hasActiveLinkSession) {
+      setLinkStep("verify");
+      focusPasswordInput();
+      return;
+    }
+    // Fallback when linking cookie expired or URL was opened directly:
+    // guide the user straight into the regular email/password sign-in form.
+    setLinkStep("prompt");
+    window.setTimeout(() => {
+      emailInputRef.current?.focus();
+    }, 30);
+  }
+
+  async function handleCancelLinking() {
+    setError(null);
+    setStatusMessage(null);
+    setPassword("");
+    setLinkStep("prompt");
+    setShowCollisionCard(false);
+    setLinkEmail(null);
+    try {
+      await api.cancelGoogleLink();
+    } catch {
+      // Safe to ignore; cookie will expire shortly if request fails.
+    }
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete("error");
+    nextParams.delete("link");
+    setSearchParams(nextParams, { replace: true });
+  }
+
+  async function handleLinkSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (isBusy) return;
+    if (!password) {
+      setError("Please enter the password for your existing account.");
+      focusPasswordInput();
+      return;
+    }
+
+    setError(null);
+    setStatusMessage(null);
+    setSubmitting(true);
+    try {
+      const result = await api.linkGoogleAccount(password);
+      setUser(result.user);
+      navigate(sanitizeNextPath(result.next || linkNext || safeNext, "/explore"), {
+        replace: true,
+      });
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "LINK_STATE_EXPIRED") {
+        setLinkEmail(null);
+        setShowCollisionCard(false);
+        setLinkStep("prompt");
+        setPassword("");
+        setError(err.message);
+        const nextParams = new URLSearchParams(searchParams);
+        nextParams.delete("error");
+        nextParams.delete("link");
+        setSearchParams(nextParams, { replace: true });
+        return;
+      }
+      if (
+        err instanceof ApiError &&
+        (err.code === "DUPLICATE_GOOGLE_ID" ||
+          err.code === "GOOGLE_ACCOUNT_MISMATCH")
+      ) {
+        setLinkEmail(null);
+        setShowCollisionCard(false);
+        setLinkStep("prompt");
+        setPassword("");
+        setError(err.message);
+        return;
+      }
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : "Incorrect password. Please try again."
+      );
+      focusPasswordInput();
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (isBusy) return;
     setError(null);
+    setStatusMessage(null);
     setSubmitting(true);
     try {
       await signin(email.trim(), password);
@@ -173,6 +327,18 @@ export function SignInPage() {
     }
   }
 
+  function handlePopupLinkRequired(targetNext: string) {
+    setLinkNext(sanitizeNextPath(targetNext || safeNext, "/explore"));
+    setShowCollisionCard(true);
+    setLinkStep("prompt");
+    setError(null);
+    setStatusMessage(null);
+    void refreshLinkStatus();
+  }
+
+  const isVerifyLinkView = showCollisionCard && hasActiveLinkSession && linkStep === "verify";
+  const isPromptLinkView = showCollisionCard && hasActiveLinkSession && linkStep === "prompt";
+
   return (
     <main className="editorial-main" id="main-content">
       <section
@@ -184,10 +350,18 @@ export function SignInPage() {
             <header className="auth-card__header">
               <AuthEmblem />
               <h1 className="auth-card__title" id="signin-heading">
-                Sign in
+                {isVerifyLinkView
+                  ? "Verify your password"
+                  : isPromptLinkView
+                    ? "Account already exists"
+                    : "Sign in"}
               </h1>
               <p className="auth-card__subtitle">
-                Continue reading and writing.
+                {isVerifyLinkView
+                  ? "Confirm your existing password to link Google sign-in."
+                  : isPromptLinkView
+                    ? "We found an existing account for this email address."
+                    : "Continue reading and writing."}
               </p>
             </header>
 
@@ -200,7 +374,16 @@ export function SignInPage() {
               </div>
             )}
 
-            {!error && showCreatedNotice && (
+            {!error && statusMessage && (
+              <div
+                className="editorial-alert editorial-alert--success auth-notice"
+                role="status"
+              >
+                {statusMessage}
+              </div>
+            )}
+
+            {!error && !statusMessage && showCreatedNotice && !showCollisionCard && (
               <div
                 className="editorial-alert editorial-alert--success auth-notice"
                 role="status"
@@ -209,67 +392,157 @@ export function SignInPage() {
               </div>
             )}
 
-            {!error && !showCreatedNotice && showAuthNotice && (
-              <div className="editorial-alert auth-notice" role="status">
-                Sign in or <Link to={signupHref}>create an account</Link> to
-                continue.
+            {!error &&
+              !statusMessage &&
+              !showCreatedNotice &&
+              showAuthNotice &&
+              !showCollisionCard && (
+                <div className="editorial-alert auth-notice" role="status">
+                  Sign in or <Link to={signupHref}>create an account</Link> to
+                  continue.
+                </div>
+              )}
+
+            {showCollisionCard && !isVerifyLinkView && (
+              <div className="ep-link-card" role="region" aria-label="Account already exists">
+                <p className="ep-link-card__title">Account already exists</p>
+                {linkEmail ? (
+                  <p className="ep-link-card__desc">
+                    An account for <strong className="ep-link-card__email">{linkEmail}</strong> is
+                    already registered with a password. Sign in with your password to link Google
+                    and keep all of your writings, bookmarks, and profile settings.
+                  </p>
+                ) : (
+                  <p className="ep-link-card__desc">
+                    An account with this email is already registered with a password. Sign in
+                    below with your email and password
+                    {!checkingLink
+                      ? ", or try Continue with Google again to link it."
+                      : "."}
+                  </p>
+                )}
+                <button
+                  type="button"
+                  className="btn-editorial btn-editorial-primary btn-editorial-lg ep-link-card__cta"
+                  onClick={handleContinueToExistingAccount}
+                  disabled={checkingLink}
+                >
+                  {checkingLink ? "Checking session…" : "Sign in to existing account"}
+                </button>
+                {hasActiveLinkSession && (
+                  <button
+                    type="button"
+                    className="ep-link-card__cancel"
+                    onClick={() => void handleCancelLinking()}
+                  >
+                    Use a different account
+                  </button>
+                )}
               </div>
             )}
 
-            <GoogleSignInButton
-              nextPath={safeNext}
-              disabled={submitting}
-              onLoadingChange={setGoogleLoading}
-              onError={setError}
-              onAuthenticated={(target) => navigate(target, { replace: true })}
-            />
+            {isVerifyLinkView ? (
+              <form className="auth-form" onSubmit={handleLinkSubmit}>
+                <div className="editorial-form-group">
+                  <span className="editorial-label">Account email</span>
+                  <div className="ep-link-email-readonly" aria-label="Email address to link">
+                    {linkEmail}
+                  </div>
+                </div>
 
-            <div className="ep-auth-divider" role="separator" aria-label="or">
-              <span>or</span>
-            </div>
+                <div className="editorial-form-group" ref={passwordSectionRef}>
+                  <label htmlFor="link-password" className="editorial-label">
+                    Password
+                  </label>
+                  <PasswordInput
+                    id="link-password"
+                    name="password"
+                    className="editorial-input"
+                    placeholder="Enter your existing password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    autoComplete="current-password"
+                    required
+                  />
+                </div>
 
-            <form className="auth-form" onSubmit={handleSubmit}>
-              <div className="editorial-form-group">
-                <label htmlFor="email" className="editorial-label">
-                  Email
-                </label>
-                <input
-                  type="email"
-                  id="email"
-                  name="email"
-                  className="editorial-input"
-                  placeholder="you@example.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  autoComplete="email"
-                  required
+                <button
+                  type="submit"
+                  className="btn-editorial btn-editorial-primary btn-editorial-lg auth-card__submit"
+                  disabled={isBusy}
+                >
+                  {submitting ? "Linking Google…" : "Sign in & Link Google"}
+                </button>
+
+                <button
+                  type="button"
+                  className="ep-link-card__cancel ep-link-card__cancel--form"
+                  onClick={() => void handleCancelLinking()}
+                  disabled={isBusy}
+                >
+                  Cancel linking
+                </button>
+              </form>
+            ) : !isPromptLinkView ? (
+              <>
+                <GoogleSignInButton
+                  nextPath={safeNext}
+                  disabled={submitting}
+                  onLoadingChange={setGoogleLoading}
+                  onError={setError}
+                  onAuthenticated={(target) => navigate(target, { replace: true })}
+                  onLinkRequired={handlePopupLinkRequired}
                 />
-              </div>
 
-              <div className="editorial-form-group">
-                <label htmlFor="password" className="editorial-label">
-                  Password
-                </label>
-                <PasswordInput
-                  id="password"
-                  name="password"
-                  className="editorial-input"
-                  placeholder="Enter your password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  autoComplete="current-password"
-                  required
-                />
-              </div>
+                <div className="ep-auth-divider" role="separator" aria-label="or">
+                  <span>or</span>
+                </div>
 
-              <button
-                type="submit"
-                className="btn-editorial btn-editorial-primary btn-editorial-lg auth-card__submit"
-                disabled={isBusy}
-              >
-                {submitting ? "Signing in…" : "Sign in"}
-              </button>
-            </form>
+                <form className="auth-form" onSubmit={handleSubmit}>
+                  <div className="editorial-form-group">
+                    <label htmlFor="email" className="editorial-label">
+                      Email
+                    </label>
+                    <input
+                      ref={emailInputRef}
+                      type="email"
+                      id="email"
+                      name="email"
+                      className="editorial-input"
+                      placeholder="you@example.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      autoComplete="email"
+                      required
+                    />
+                  </div>
+
+                  <div className="editorial-form-group">
+                    <label htmlFor="password" className="editorial-label">
+                      Password
+                    </label>
+                    <PasswordInput
+                      id="password"
+                      name="password"
+                      className="editorial-input"
+                      placeholder="Enter your password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      autoComplete="current-password"
+                      required
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="btn-editorial btn-editorial-primary btn-editorial-lg auth-card__submit"
+                    disabled={isBusy}
+                  >
+                    {submitting ? "Signing in…" : "Sign in"}
+                  </button>
+                </form>
+              </>
+            ) : null}
 
             <div className="auth-card__footer">
               <span>New here?</span>
@@ -380,6 +653,17 @@ export function SignUpPage() {
               onLoadingChange={setGoogleLoading}
               onError={setError}
               onAuthenticated={(target) => navigate(target, { replace: true })}
+              onLinkRequired={(target) => {
+                const params = new URLSearchParams({
+                  error: "google_account_exists",
+                  link: "google",
+                });
+                const dest = sanitizeNextPath(target || safeNext, "/explore");
+                if (dest && dest !== "/explore") {
+                  params.set("next", dest);
+                }
+                navigate(`/user/signin?${params.toString()}`, { replace: true });
+              }}
             />
 
             <div className="ep-auth-divider" role="separator" aria-label="or">

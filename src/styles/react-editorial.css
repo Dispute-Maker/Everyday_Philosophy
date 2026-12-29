@@ -4768,6 +4768,117 @@ body.home-poster-page .site-header.ep-navbar,
   background-color: rgba(250, 242, 217, 0.14);
 }
 
+.ep-link-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  margin-bottom: 1rem;
+  padding: 1rem 1.05rem;
+  border-radius: 14px;
+  border: 1px solid rgba(38, 66, 52, 0.2);
+  background-color: #f6f1e4;
+  color: #1f2a22;
+}
+
+.ep-link-card__title {
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: #192b21;
+  line-height: 1.3;
+}
+
+.ep-link-card__desc {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: #464239;
+}
+
+.ep-link-card__email {
+  color: #192b21;
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.ep-link-card__cta {
+  width: 100%;
+  margin-top: 0.15rem;
+  border-radius: 999px;
+}
+
+.ep-link-card__cancel {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  padding: 0.2rem 0.25rem;
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #6b6456;
+  cursor: pointer;
+  align-self: center;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  transition: color 140ms ease;
+}
+
+.ep-link-card__cancel:hover:not(:disabled) {
+  color: #cf4a26;
+}
+
+.ep-link-card__cancel:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.ep-link-card__cancel--form {
+  margin-top: 0.2rem;
+}
+
+.ep-link-email-readonly {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  padding: 0.65rem 0.9rem;
+  border-radius: 12px;
+  border: 1px solid var(--color-border, #e0d8c8);
+  background-color: #f3ede0;
+  color: #1f2a22;
+  font-size: 0.92rem;
+  font-weight: 500;
+  word-break: break-word;
+}
+
+[data-theme="dark"] .ep-link-card {
+  background-color: #213028;
+  border-color: rgba(250, 242, 217, 0.18);
+  color: #f4efe3;
+}
+
+[data-theme="dark"] .ep-link-card__title,
+[data-theme="dark"] .ep-link-card__email {
+  color: #f8f3e8;
+}
+
+[data-theme="dark"] .ep-link-card__desc {
+  color: #cfc8b5;
+}
+
+[data-theme="dark"] .ep-link-card__cancel {
+  color: #b7b09c;
+}
+
+[data-theme="dark"] .ep-link-card__cancel:hover:not(:disabled) {
+  color: #e8a76d;
+}
+
+[data-theme="dark"] .ep-link-email-readonly {
+  background-color: #1c2821;
+  border-color: rgba(250, 242, 217, 0.16);
+  color: #f4efe3;
+}
+
 /* My Writings & Moderation Tabs + Card Rows */
 .folio-tabs__link {
   appearance: none;
@@ -6676,6 +6787,35 @@ body.home-poster-page .site-header.ep-navbar,
     margin: 0.65rem 0 0.58rem;
     font-size: 0.7rem;
     gap: 0.6rem;
+  }
+
+  .ep-link-card {
+    padding: 0.8rem 0.82rem;
+    margin-bottom: 0.75rem;
+    gap: 0.5rem;
+    border-radius: 11px;
+  }
+
+  .ep-link-card__title {
+    font-size: 0.86rem;
+  }
+
+  .ep-link-card__desc {
+    font-size: 0.78rem;
+    line-height: 1.44;
+  }
+
+  .ep-link-card__cta {
+    min-height: 40px;
+    padding: 0.45rem 0.9rem;
+    font-size: 0.84rem;
+  }
+
+  .ep-link-email-readonly {
+    min-height: 39px;
+    padding: 0.42rem 0.75rem;
+    font-size: 0.86rem;
+    border-radius: 9px;
   }
 
   .auth-card--signin .auth-form {

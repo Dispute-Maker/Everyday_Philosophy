@@ -11,11 +11,13 @@ import type {
 export class ApiError extends Error {
   status: number;
   redirectTo?: string;
+  code?: string;
 
-  constructor(message: string, status: number, redirectTo?: string) {
+  constructor(message: string, status: number, redirectTo?: string, code?: string) {
     super(message);
     this.status = status;
     this.redirectTo = redirectTo;
+    this.code = code;
   }
 }
 
@@ -103,7 +105,12 @@ async function request<T>(
         : response.status === 503
           ? "The database is temporarily unavailable. Please try again in a moment."
           : `Request failed (${response.status})`);
-    throw new ApiError(message, response.status, payload?.redirectTo);
+    throw new ApiError(
+      message,
+      response.status,
+      payload?.redirectTo,
+      typeof payload?.code === "string" ? payload.code : undefined
+    );
   }
 
   return payload as T;
@@ -130,6 +137,34 @@ export const api = {
 
   logout() {
     return request<{ ok: boolean }>("/api/auth/logout", {
+      method: "POST",
+    });
+  },
+
+  getGoogleLinkStatus() {
+    return request<{
+      pending: boolean;
+      expired?: boolean;
+      email?: string;
+      next?: string;
+      expiresAt?: number;
+    }>("/api/auth/google/link/status");
+  },
+
+  linkGoogleAccount(password: string) {
+    return request<{
+      ok: boolean;
+      linked: boolean;
+      next: string;
+      user: AuthUser;
+    }>("/api/auth/google/link", {
+      method: "POST",
+      body: JSON.stringify({ password }),
+    });
+  },
+
+  cancelGoogleLink() {
+    return request<{ ok: boolean }>("/api/auth/google/link/cancel", {
       method: "POST",
     });
   },

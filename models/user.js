@@ -506,6 +506,121 @@ const User = {
     return { ok: true, user: stripSensitiveFields(doc), isNew: true };
   },
 
+  async linkGoogleToLocalUser({ userId, googleId, email, profileImageURL }) {
+    const cleanGoogleId = typeof googleId === "string" ? googleId.trim() : "";
+    const normalizedEmail = normalizeEmail(email);
+    const avatar =
+      typeof profileImageURL === "string" && profileImageURL.trim()
+        ? profileImageURL.trim()
+        : "/images/default.png";
+
+    if (!userId || !cleanGoogleId || !normalizedEmail) {
+      return { ok: false, code: "INVALID_LINK_REQUEST" };
+    }
+
+    if (isDbConnected()) {
+      if (!mongoose.isValidObjectId(userId)) {
+        return { ok: false, code: "ACCOUNT_NOT_FOUND" };
+      }
+
+      const targetUser = await MongooseUser.findById(userId);
+      if (!targetUser || targetUser.isEditorialAccount) {
+        return { ok: false, code: "ACCOUNT_NOT_FOUND" };
+      }
+      if (normalizeEmail(targetUser.email) !== normalizedEmail) {
+        return { ok: false, code: "EMAIL_MISMATCH" };
+      }
+      if (targetUser.googleId && targetUser.googleId !== cleanGoogleId) {
+        return { ok: false, code: "GOOGLE_ACCOUNT_MISMATCH" };
+      }
+
+      const otherOwner = await MongooseUser.findOne(
+        { googleId: cleanGoogleId, _id: { $ne: targetUser._id } },
+        "_id"
+      ).lean();
+      if (otherOwner) {
+        return { ok: false, code: "DUPLICATE_GOOGLE_ID" };
+      }
+
+      const shouldFillAvatar =
+        (!targetUser.profileImageURL ||
+          targetUser.profileImageURL === "/images/default.png") &&
+        avatar &&
+        avatar !== "/images/default.png";
+
+      const patch = {
+        googleId: cleanGoogleId,
+        emailVerified: true,
+      };
+      if (shouldFillAvatar) {
+        patch.profileImageURL = avatar;
+      }
+
+      try {
+        const updated = await MongooseUser.findByIdAndUpdate(
+          targetUser._id,
+          { $set: patch },
+          {
+            returnDocument: "after",
+            select: "-password -salt -googleId -resetPasswordTokenHash -resetPasswordExpiresAt",
+          }
+        ).lean();
+        return {
+          ok: true,
+          user: stripSensitiveFields(updated || targetUser),
+          alreadyLinked: targetUser.googleId === cleanGoogleId,
+        };
+      } catch (err) {
+        if (err && err.code === 11000) {
+          return { ok: false, code: "DUPLICATE_GOOGLE_ID" };
+        }
+        throw err;
+      }
+    }
+
+    // Memory store path (local dev / automated tests)
+    const targetMemory = memoryStore.users.find(
+      (u) => String(u._id) === String(userId)
+    );
+    if (!targetMemory || targetMemory.isEditorialAccount) {
+      return { ok: false, code: "ACCOUNT_NOT_FOUND" };
+    }
+    if (normalizeEmail(targetMemory.email) !== normalizedEmail) {
+      return { ok: false, code: "EMAIL_MISMATCH" };
+    }
+    if (targetMemory.googleId && targetMemory.googleId !== cleanGoogleId) {
+      return { ok: false, code: "GOOGLE_ACCOUNT_MISMATCH" };
+    }
+    const otherMemory = memoryStore.users.find(
+      (u) =>
+        u.googleId &&
+        String(u.googleId) === cleanGoogleId &&
+        String(u._id) !== String(targetMemory._id)
+    );
+    if (otherMemory) {
+      return { ok: false, code: "DUPLICATE_GOOGLE_ID" };
+    }
+
+    const alreadyLinked = targetMemory.googleId === cleanGoogleId;
+    targetMemory.googleId = cleanGoogleId;
+    targetMemory.emailVerified = true;
+    if (
+      (!targetMemory.profileImageURL ||
+        targetMemory.profileImageURL === "/images/default.png") &&
+      avatar &&
+      avatar !== "/images/default.png"
+    ) {
+      targetMemory.profileImageURL = avatar;
+    }
+    targetMemory.updatedAt = new Date();
+    persistMemoryStore();
+    return {
+      ok: true,
+      user: stripSensitiveFields(targetMemory),
+      alreadyLinked,
+    };
+  },
+
   async findOrCreateEditorialAccount({ fullName, email, profileImageURL, bio }) {
     const normalizedEmail = normalizeEmail(email);
     const cleanName = typeof fullName === "string" ? fullName.trim() : "Everyday Philosophy";

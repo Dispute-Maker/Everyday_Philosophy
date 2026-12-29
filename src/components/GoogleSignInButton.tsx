@@ -7,12 +7,13 @@ interface GoogleSignInButtonProps {
   onLoadingChange?: (loading: boolean) => void;
   onError: (message: string | null) => void;
   onAuthenticated?: (nextPath: string) => void;
+  onLinkRequired?: (nextPath: string) => void;
 }
 
 const GOOGLE_ERROR_MESSAGES: Record<string, string> = {
   google_cancelled: "Google sign-in was cancelled.",
   google_account_exists:
-    "An account with this email already exists. Please sign in with your email and password.",
+    "An account with this email already exists. Sign in to your existing account to link Google.",
   google_account_mismatch:
     "This email is already linked to a different Google account.",
   google_unverified_email:
@@ -74,6 +75,7 @@ export function GoogleSignInButton({
   onLoadingChange,
   onError,
   onAuthenticated,
+  onLinkRequired,
 }: GoogleSignInButtonProps) {
   const { refreshUser } = useAuth();
   const [loading, setLoading] = useState(false);
@@ -136,6 +138,11 @@ export function GoogleSignInButton({
         clearPollTimer();
         popupRef.current = null;
         setBusy(false);
+        if (data.error === "google_account_exists" && onLinkRequired) {
+          onError(null);
+          onLinkRequired(data.next || nextPath);
+          return;
+        }
         const mapped = getGoogleErrorMessage(data.error || null);
         onError(
           mapped ||
@@ -150,7 +157,7 @@ export function GoogleSignInButton({
       window.removeEventListener("message", handleMessage);
       clearPollTimer();
     };
-  }, [nextPath, onAuthenticated, onError, refreshUser]);
+  }, [nextPath, onAuthenticated, onError, onLinkRequired, refreshUser]);
 
   async function handleClick() {
     if (disabled || loading) return;
