@@ -4879,6 +4879,53 @@ body.home-poster-page .site-header.ep-navbar,
   color: #f4efe3;
 }
 
+.ep-auth-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.ep-auth-inline-link {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #cf4a26;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color 140ms ease, text-decoration-color 140ms ease;
+}
+
+.ep-auth-inline-link:hover {
+  color: #a83819;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.ep-link-resume-note {
+  margin: 0;
+  padding: 0.65rem 0.8rem;
+  border-radius: 10px;
+  border: 1px solid rgba(38, 66, 52, 0.18);
+  background-color: #f6f1e4;
+  color: #264234;
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+[data-theme="dark"] .ep-auth-inline-link {
+  color: #e8a76d;
+}
+
+[data-theme="dark"] .ep-auth-inline-link:hover {
+  color: #f4c393;
+}
+
+[data-theme="dark"] .ep-link-resume-note {
+  background-color: #213028;
+  border-color: rgba(250, 242, 217, 0.18);
+  color: #dfd8c7;
+}
+
 /* My Writings & Moderation Tabs + Card Rows */
 .folio-tabs__link {
   appearance: none;
@@ -6816,6 +6863,15 @@ body.home-poster-page .site-header.ep-navbar,
     padding: 0.42rem 0.75rem;
     font-size: 0.86rem;
     border-radius: 9px;
+  }
+
+  .ep-auth-inline-link {
+    font-size: 0.74rem;
+  }
+
+  .ep-link-resume-note {
+    font-size: 0.74rem;
+    padding: 0.55rem 0.68rem;
   }
 
   .auth-card--signin .auth-form {

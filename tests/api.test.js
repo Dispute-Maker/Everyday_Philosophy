@@ -207,31 +207,45 @@ test("Database config: warns once on conflicting URIs without printing secret va
   }
 });
 
-test("Observability & removed forgot-password routes", async () => {
-  const health = await apiFetch("/api/health");
-  assert.equal(health.status, 200);
-  assert.ok(health.res.headers.get("x-request-id"));
+test("Observability & password-reset routes fail honestly when email delivery is unconfigured", async () => {
+  const prevApiKey = process.env.RESEND_API_KEY;
+  const prevFrom = process.env.EMAIL_FROM;
+  try {
+    delete process.env.RESEND_API_KEY;
+    delete process.env.EMAIL_FROM;
 
-  const me = await apiFetch("/api/auth/me");
-  assert.equal(me.status, 200);
-  assert.equal(me.data.user, null);
-  assert.match(me.res.headers.get("cache-control") || "", /no-store/);
-  assert.match(me.res.headers.get("vary") || "", /Cookie/i);
+    const health = await apiFetch("/api/health");
+    assert.equal(health.status, 200);
+    assert.ok(health.res.headers.get("x-request-id"));
 
-  const forgot = await apiFetch("/api/auth/forgot-password", {
-    method: "POST",
-    body: { email: "nobody@example.com" },
-  });
-  assert.equal(forgot.status, 404);
+    const me = await apiFetch("/api/auth/me");
+    assert.equal(me.status, 200);
+    assert.equal(me.data.user, null);
+    assert.match(me.res.headers.get("cache-control") || "", /no-store/);
+    assert.match(me.res.headers.get("vary") || "", /Cookie/i);
 
-  const resetValidate = await apiFetch("/api/auth/reset-password/validate?token=abc");
-  assert.equal(resetValidate.status, 404);
+    const forgot = await apiFetch("/api/auth/forgot-password", {
+      method: "POST",
+      body: { email: "nobody@example.com" },
+    });
+    assert.equal(forgot.status, 503);
+    assert.equal(forgot.data.code, "EMAIL_NOT_CONFIGURED");
 
-  const resetPost = await apiFetch("/api/auth/reset-password", {
-    method: "POST",
-    body: { token: "abc", newPassword: "Password123!" },
-  });
-  assert.equal(resetPost.status, 404);
+    const resetValidate = await apiFetch("/api/auth/reset-password/validate?token=abc");
+    assert.equal(resetValidate.status, 400);
+    assert.equal(resetValidate.data.valid, false);
+
+    const resetPost = await apiFetch("/api/auth/reset-password", {
+      method: "POST",
+      body: { token: "abc", newPassword: "Password123!" },
+    });
+    assert.equal(resetPost.status, 400);
+  } finally {
+    if (prevApiKey === undefined) delete process.env.RESEND_API_KEY;
+    else process.env.RESEND_API_KEY = prevApiKey;
+    if (prevFrom === undefined) delete process.env.EMAIL_FROM;
+    else process.env.EMAIL_FROM = prevFrom;
+  }
 });
 
 test("Full end-to-end: auth, mixed-case email, profile uploads, orphan rollback, community, publishing, multi-account", async () => {
@@ -905,8 +919,8 @@ function buildFakeIdToken(claims) {
   return `${header}.${payload}.test-signature`;
 }
 
-async function rawGetManual(pathname, jar) {
-  const headers = { Accept: "text/html,application/json" };
+async function rawGetManual(pathname, jar, extraHeaders = {}) {
+  const headers = { Accept: "text/html,application/json", ...extraHeaders };
   if (jar && jar.header()) {
     headers.Cookie = jar.header();
   }
@@ -1519,4 +1533,315 @@ test("Google account linking: successful link, wrong password, spoofed payload, 
     else process.env.GOOGLE_CALLBACK_URL = origCallbackUrl;
   }
 });
+
+test("Password reset + resume Google account linking: single-use token, expiry, email failure handling, preserved data, and passwordless returning Google login", async () => {
+  const crypto = require("node:crypto");
+  const { memoryStore } = require("../services/memoryStore");
+  const testIpHeaders = { "X-Forwarded-For": "198.51.100.10" };
+  const t10Fetch = (pathname, opts = {}) =>
+    apiFetch(pathname, {
+      ...opts,
+      headers: { ...testIpHeaders, ...(opts.headers || {}) },
+    });
+  const t10Get = (pathname, jar) => rawGetManual(pathname, jar, testIpHeaders);
+
+  const origClientId = process.env.GOOGLE_CLIENT_ID;
+  const origClientSecret = process.env.GOOGLE_CLIENT_SECRET;
+  const origCallbackUrl = process.env.GOOGLE_CALLBACK_URL;
+  const origResendKey = process.env.RESEND_API_KEY;
+  const origEmailFrom = process.env.EMAIL_FROM;
+  const origAppUrl = process.env.APP_URL;
+  const origFetch = globalThis.fetch;
+
+  const testClientId = "test-reset-link-client.apps.googleusercontent.com";
+  const testClientSecret = "test-reset-link-secret-not-real";
+  const testCallbackUrl = "https://everydayphilosophy.vercel.app/api/auth/google/callback";
+
+  let lastSentEmail = null;
+  let forceEmailFailure = false;
+  let nextGoogleProfile = null;
+
+  try {
+    process.env.GOOGLE_CLIENT_ID = testClientId;
+    process.env.GOOGLE_CLIENT_SECRET = testClientSecret;
+    process.env.GOOGLE_CALLBACK_URL = testCallbackUrl;
+    process.env.RESEND_API_KEY = "re_test_key_not_real";
+    process.env.EMAIL_FROM = "Everyday Philosophy <no-reply@everydayphilosophy.app>";
+    process.env.APP_URL = "https://everydayphilosophy.vercel.app";
+
+    globalThis.fetch = async (url, options = {}) => {
+      const target = String(url);
+      if (target === "https://api.resend.com/emails") {
+        if (forceEmailFailure) {
+          return new Response(JSON.stringify({ message: "provider error" }), {
+            status: 500,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        lastSentEmail = JSON.parse(String(options.body || "{}"));
+        return new Response(JSON.stringify({ id: "email_test_123" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (target === "https://oauth2.googleapis.com/token") {
+        const nowSec = Math.floor(Date.now() / 1000);
+        return new Response(
+          JSON.stringify({
+            access_token: "test-reset-access-token",
+            token_type: "Bearer",
+            expires_in: 3600,
+            id_token: buildFakeIdToken({
+              iss: "https://accounts.google.com",
+              aud: testClientId,
+              exp: nowSec + 3600,
+              sub: nextGoogleProfile.sub,
+              email: nextGoogleProfile.email,
+              email_verified: true,
+              name: nextGoogleProfile.name,
+              picture: nextGoogleProfile.picture,
+            }),
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (target === "https://openidconnect.googleapis.com/v1/userinfo") {
+        return new Response(JSON.stringify(nextGoogleProfile), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return origFetch(url, options);
+    };
+
+    // 1. Seed existing email/password account with pen name, bio, essay, comment & bookmark
+    const jar = makeCookieJar();
+    const signup = await t10Fetch("/api/auth/signup", {
+      method: "POST",
+      jar,
+      body: {
+        fullName: "Epictetus Forgot",
+        email: "forgot-link@example.com",
+        password: "OldForgottenPassword123!",
+      },
+    });
+    assert.equal(signup.status, 201);
+    const originalUserId = signup.data.user._id;
+
+    const profForm = new FormData();
+    profForm.append("fullName", "Epictetus Forgot");
+    profForm.append("penName", "Quiet Discourses");
+    profForm.append("preferredAuthorIdentity", "pen");
+    profForm.append("bio", "Bio preserved across reset and Google link.");
+    await t10Fetch("/api/me/profile", { method: "PATCH", jar, body: profForm });
+
+    const postForm = new FormData();
+    postForm.append("title", "Essay Surviving Reset");
+    postForm.append("body", "Original essay preserved across reset and Google link.");
+    postForm.append("theme", "everyday-life");
+    postForm.append("status", "published");
+    const postRes = await t10Fetch("/api/posts", { method: "POST", jar, body: postForm });
+    const postId = postRes.data.post._id;
+    await t10Fetch(`/api/posts/${postId}/bookmark`, { method: "POST", jar });
+    await t10Fetch(`/api/posts/${postId}/comments`, {
+      method: "POST",
+      jar,
+      body: { content: "Comment preserved across reset and link." },
+    });
+    await t10Fetch("/api/auth/logout", { method: "POST", jar });
+
+    // 2. Anti-enumeration on unknown email (must return 200 generic message and send NO email)
+    lastSentEmail = null;
+    const unknownForgot = await t10Fetch("/api/auth/forgot-password", {
+      method: "POST",
+      body: { email: "does-not-exist@example.com" },
+    });
+    assert.equal(unknownForgot.status, 200);
+    assert.equal(lastSentEmail, null);
+
+    // 3. Simulate Google Sign-In collision -> sets ep_google_link cookie
+    const startRes = await t10Get("/api/auth/google?next=%2Fuser%2Fdashboard", jar);
+    const state = new URL(startRes.location).searchParams.get("state");
+    nextGoogleProfile = {
+      sub: "google-sub-epictetus-888",
+      email: "forgot-link@example.com",
+      email_verified: true,
+      name: "Epictetus Google",
+      picture: "https://lh3.googleusercontent.com/a/epictetus",
+    };
+    const cbRes = await t10Get(
+      `/api/auth/google/callback?code=code-epictetus-1&state=${encodeURIComponent(state)}`,
+      jar
+    );
+    assert.equal(cbRes.status, 302);
+    assert.match(cbRes.location, /error=google_account_exists/);
+    assert.ok(jar.get("ep_google_link"));
+
+    // 4. Email delivery failure returns 502 and clears stored reset token (never fakes success)
+    forceEmailFailure = true;
+    const failedSend = await t10Fetch("/api/auth/forgot-password", {
+      method: "POST",
+      jar,
+      body: { email: "forgot-link@example.com", link: "google", next: "/user/dashboard" },
+    });
+    assert.equal(failedSend.status, 502);
+    assert.equal(failedSend.data.code, "EMAIL_DELIVERY_FAILED");
+    const storedAfterFail = memoryStore.users.find((u) => String(u._id) === String(originalUserId));
+    assert.equal(storedAfterFail.resetPasswordTokenHash, null);
+    forceEmailFailure = false;
+
+    // 4b. Expired reset token must be rejected by both validate and reset endpoints
+    const expiredRawToken = crypto.randomBytes(32).toString("hex");
+    storedAfterFail.resetPasswordTokenHash = crypto
+      .createHash("sha256")
+      .update(expiredRawToken, "utf8")
+      .digest("hex");
+    storedAfterFail.resetPasswordExpiresAt = new Date(Date.now() - 60 * 1000);
+    const expiredValidate = await t10Fetch(
+      `/api/auth/reset-password/validate?token=${encodeURIComponent(expiredRawToken)}`,
+      { jar }
+    );
+    assert.equal(expiredValidate.status, 400);
+    assert.equal(expiredValidate.data.valid, false);
+    assert.equal(expiredValidate.data.code, "INVALID_OR_EXPIRED_TOKEN");
+    const expiredReset = await t10Fetch("/api/auth/reset-password", {
+      method: "POST",
+      jar,
+      body: { token: expiredRawToken, newPassword: "ExpiredAttemptPassword123!" },
+    });
+    assert.equal(expiredReset.status, 400);
+    assert.equal(expiredReset.data.code, "INVALID_OR_EXPIRED_TOKEN");
+    storedAfterFail.resetPasswordTokenHash = null;
+    storedAfterFail.resetPasswordExpiresAt = null;
+
+    // 5. Request valid password reset email while Google link cookie is active
+    lastSentEmail = null;
+    const forgotOk = await t10Fetch("/api/auth/forgot-password", {
+      method: "POST",
+      jar,
+      body: { email: "forgot-link@example.com", link: "google", next: "/user/dashboard" },
+    });
+    assert.equal(forgotOk.status, 200);
+    assert.ok(lastSentEmail, "Resend email must be sent");
+    assert.deepEqual(lastSentEmail.to, ["forgot-link@example.com"]);
+    const urlMatch = lastSentEmail.text.match(/https:\/\/everydayphilosophy\.vercel\.app\/user\/reset-password\?[^\s]+/);
+    assert.ok(urlMatch, "Email must include single-use reset URL");
+    const resetUrl = new URL(urlMatch[0]);
+    assert.equal(resetUrl.searchParams.get("link"), "google");
+    const rawResetToken = resetUrl.searchParams.get("token");
+    assert.ok(rawResetToken && /^[a-f0-9]{64}$/.test(rawResetToken));
+
+    // Stored token in DB must be hashed (never plaintext)
+    const storedWithToken = memoryStore.users.find((u) => String(u._id) === String(originalUserId));
+    assert.notEqual(storedWithToken.resetPasswordTokenHash, rawResetToken);
+    assert.ok(storedWithToken.resetPasswordTokenHash);
+
+    // 6. Validate token endpoint confirms valid + canResumeGoogleLink === true
+    const validateOk = await t10Fetch(
+      `/api/auth/reset-password/validate?token=${encodeURIComponent(rawResetToken)}`,
+      { jar }
+    );
+    assert.equal(validateOk.status, 200);
+    assert.equal(validateOk.data.valid, true);
+    assert.equal(validateOk.data.canResumeGoogleLink, true);
+    assert.equal(validateOk.data.email, "forgot-link@example.com");
+
+    // Without matching ep_google_link cookie, canResumeGoogleLink must be false
+    const validateNoLink = await t10Fetch(
+      `/api/auth/reset-password/validate?token=${encodeURIComponent(rawResetToken)}`
+    );
+    assert.equal(validateNoLink.status, 200);
+    assert.equal(validateNoLink.data.valid, true);
+    assert.equal(validateNoLink.data.canResumeGoogleLink, false);
+
+    // Invalid token rejected
+    const badValidate = await t10Fetch("/api/auth/reset-password/validate?token=deadbeef");
+    assert.equal(badValidate.status, 400);
+    assert.equal(badValidate.data.valid, false);
+
+    // 7. Reset password AND resume Google account linking in one secure step
+    const resetOk = await t10Fetch("/api/auth/reset-password", {
+      method: "POST",
+      jar,
+      body: {
+        token: rawResetToken,
+        newPassword: "BrandNewPassword456!",
+        resumeGoogleLink: true,
+      },
+    });
+    assert.equal(resetOk.status, 200);
+    assert.equal(resetOk.data.passwordReset, true);
+    assert.equal(resetOk.data.linked, true);
+    assert.equal(resetOk.data.next, "/user/dashboard");
+    assert.equal(resetOk.data.user._id, originalUserId);
+    assert.equal(resetOk.data.user.penName, "Quiet Discourses");
+    assert.equal(resetOk.data.user.preferredAuthorIdentity, "pen");
+    assert.equal(resetOk.data.user.bio, "Bio preserved across reset and Google link.");
+    assert.ok(jar.get("token"), "Session cookie must be issued after reset + link");
+    assert.equal(jar.get("ep_google_link"), "", "Linking cookie must be cleared after completion");
+
+    // 8. Reusing the single-use reset token MUST fail
+    const reuseRes = await t10Fetch("/api/auth/reset-password", {
+      method: "POST",
+      body: { token: rawResetToken, newPassword: "AnotherPassword789!" },
+    });
+    assert.equal(reuseRes.status, 400);
+    assert.equal(reuseRes.data.code, "INVALID_OR_EXPIRED_TOKEN");
+
+    // 9. Verify preserved post, bookmark, comment & no duplicate user
+    const matches = memoryStore.users.filter((u) => u.email === "forgot-link@example.com");
+    assert.equal(matches.length, 1);
+    const writings = await t10Fetch("/api/me/writings", { jar });
+    assert.ok(writings.data.published.some((p) => p._id === postId));
+    const bookmarks = await t10Fetch("/api/me/bookmarks", { jar });
+    assert.ok(bookmarks.data.posts.some((p) => p._id === postId));
+    const comments = await t10Fetch(`/api/posts/${postId}/comments`);
+    assert.ok(comments.data.comments.some((c) => c.content === "Comment preserved across reset and link."));
+
+    // 10. Old password fails, new password works, AND future Google sign-in works directly with NO password
+    await t10Fetch("/api/auth/logout", { method: "POST", jar });
+    const oldPwd = await t10Fetch("/api/auth/signin", {
+      method: "POST",
+      body: { email: "forgot-link@example.com", password: "OldForgottenPassword123!" },
+    });
+    assert.equal(oldPwd.status, 401);
+
+    const newPwd = await t10Fetch("/api/auth/signin", {
+      method: "POST",
+      jar,
+      body: { email: "forgot-link@example.com", password: "BrandNewPassword456!" },
+    });
+    assert.equal(newPwd.status, 200);
+    assert.equal(newPwd.data.user._id, originalUserId);
+    await t10Fetch("/api/auth/logout", { method: "POST", jar });
+
+    const gStartDirect = await t10Get("/api/auth/google?next=%2Fexplore", jar);
+    const gStateDirect = new URL(gStartDirect.location).searchParams.get("state");
+    const gCbDirect = await t10Get(
+      `/api/auth/google/callback?code=code-epictetus-return&state=${encodeURIComponent(gStateDirect)}`,
+      jar
+    );
+    assert.equal(gCbDirect.status, 302);
+    assert.equal(gCbDirect.location, "/explore");
+    const gMeDirect = await t10Fetch("/api/auth/me", { jar });
+    assert.equal(gMeDirect.status, 200);
+    assert.equal(gMeDirect.data.user._id, originalUserId);
+    assert.equal(gMeDirect.data.user.penName, "Quiet Discourses");
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origClientId === undefined) delete process.env.GOOGLE_CLIENT_ID;
+    else process.env.GOOGLE_CLIENT_ID = origClientId;
+    if (origClientSecret === undefined) delete process.env.GOOGLE_CLIENT_SECRET;
+    else process.env.GOOGLE_CLIENT_SECRET = origClientSecret;
+    if (origCallbackUrl === undefined) delete process.env.GOOGLE_CALLBACK_URL;
+    else process.env.GOOGLE_CALLBACK_URL = origCallbackUrl;
+    if (origResendKey === undefined) delete process.env.RESEND_API_KEY;
+    else process.env.RESEND_API_KEY = origResendKey;
+    if (origEmailFrom === undefined) delete process.env.EMAIL_FROM;
+    else process.env.EMAIL_FROM = origEmailFrom;
+    if (origAppUrl === undefined) delete process.env.APP_URL;
+    else process.env.APP_URL = origAppUrl;
+  }
+});
+
 

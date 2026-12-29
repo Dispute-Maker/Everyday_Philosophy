@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../api/client";
 import {
   GoogleSignInButton,
@@ -140,6 +140,10 @@ export function SignInPage() {
     safeNext && safeNext !== "/explore"
       ? `/user/signup?next=${encodeURIComponent(safeNext)}`
       : "/user/signup";
+  const regularForgotHref =
+    safeNext && safeNext !== "/explore"
+      ? `/user/forgot-password?next=${encodeURIComponent(safeNext)}`
+      : "/user/forgot-password";
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -451,9 +455,22 @@ export function SignInPage() {
                 </div>
 
                 <div className="editorial-form-group" ref={passwordSectionRef}>
-                  <label htmlFor="link-password" className="editorial-label">
-                    Password
-                  </label>
+                  <div className="ep-auth-label-row">
+                    <label htmlFor="link-password" className="editorial-label">
+                      Password
+                    </label>
+                    <Link
+                      className="ep-auth-inline-link"
+                      to={`/user/forgot-password?link=google${
+                        linkNext && linkNext !== "/explore"
+                          ? `&next=${encodeURIComponent(linkNext)}`
+                          : ""
+                      }`}
+                      state={linkEmail ? { email: linkEmail } : undefined}
+                    >
+                      Forgot password?
+                    </Link>
+                  </div>
                   <PasswordInput
                     id="link-password"
                     name="password"
@@ -518,9 +535,18 @@ export function SignInPage() {
                   </div>
 
                   <div className="editorial-form-group">
-                    <label htmlFor="password" className="editorial-label">
-                      Password
-                    </label>
+                    <div className="ep-auth-label-row">
+                      <label htmlFor="password" className="editorial-label">
+                        Password
+                      </label>
+                      <Link
+                        className="ep-auth-inline-link"
+                        to={regularForgotHref}
+                        state={email.trim() ? { email: email.trim() } : undefined}
+                      >
+                        Forgot password?
+                      </Link>
+                    </div>
                     <PasswordInput
                       id="password"
                       name="password"
@@ -742,6 +768,469 @@ export function SignUpPage() {
             <div className="auth-card__footer">
               <span>Already have an account?</span>
               <Link to={signinHref}>Sign in</Link>
+            </div>
+          </div>
+        </div>
+
+        <AuthBackdropArt />
+      </section>
+    </main>
+  );
+}
+
+export function ForgotPasswordPage() {
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const stateEmail =
+    location.state &&
+    typeof (location.state as { email?: unknown }).email === "string"
+      ? (location.state as { email: string }).email
+      : "";
+
+  const isLinkingFlow = searchParams.get("link") === "google";
+  const safeNext = sanitizeNextPath(searchParams.get("next"), "/explore");
+  const backToSignInParams = new URLSearchParams();
+  if (isLinkingFlow) {
+    backToSignInParams.set("error", "google_account_exists");
+    backToSignInParams.set("link", "google");
+  }
+  if (safeNext && safeNext !== "/explore") {
+    backToSignInParams.set("next", safeNext);
+  }
+  const backToSignInHref = backToSignInParams.toString()
+    ? `/user/signin?${backToSignInParams.toString()}`
+    : "/user/signin";
+
+  const [email, setEmail] = useState(stateEmail);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [sentMessage, setSentMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isLinkingFlow || stateEmail) return;
+    let active = true;
+    void api
+      .getGoogleLinkStatus()
+      .then((status) => {
+        if (active && status.pending && status.email) {
+          setEmail((prev) => prev || status.email || "");
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isLinkingFlow, stateEmail]);
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (submitting) return;
+    const cleanEmail = email.trim();
+    if (!cleanEmail) {
+      setError("Please enter your email address.");
+      return;
+    }
+
+    setError(null);
+    setSentMessage(null);
+    setSubmitting(true);
+    try {
+      const res = await api.requestPasswordReset({
+        email: cleanEmail,
+        link: isLinkingFlow ? "google" : undefined,
+        next: safeNext !== "/explore" ? safeNext : undefined,
+      });
+      setSentMessage(
+        res.message ||
+          "If an account with that email uses a password, we have sent a password reset link. Please check your inbox."
+      );
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : "Unable to request a password reset right now. Please try again."
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <main className="editorial-main" id="main-content">
+      <section
+        className="auth-section auth-section--signin"
+        aria-labelledby="forgot-heading"
+      >
+        <div className="page-container">
+          <div className="auth-card auth-card--signin">
+            <header className="auth-card__header">
+              <AuthEmblem />
+              <h1 className="auth-card__title" id="forgot-heading">
+                Reset your password
+              </h1>
+              <p className="auth-card__subtitle">
+                {isLinkingFlow
+                  ? "We'll email you a secure link so you can reset your password and resume linking Google."
+                  : "Enter your email address and we'll send you a secure single-use reset link."}
+              </p>
+            </header>
+
+            {error && (
+              <div
+                className="editorial-alert editorial-alert--danger auth-notice"
+                role="alert"
+              >
+                {error}
+              </div>
+            )}
+
+            {sentMessage ? (
+              <div className="ep-link-card" role="status">
+                <p className="ep-link-card__title">Check your inbox</p>
+                <p className="ep-link-card__desc">{sentMessage}</p>
+                <Link
+                  to={backToSignInHref}
+                  className="btn-editorial btn-editorial-primary btn-editorial-lg ep-link-card__cta"
+                >
+                  Back to sign in
+                </Link>
+              </div>
+            ) : (
+              <form className="auth-form" onSubmit={handleSubmit}>
+                <div className="editorial-form-group">
+                  <label htmlFor="reset-email" className="editorial-label">
+                    Email address
+                  </label>
+                  <input
+                    type="email"
+                    id="reset-email"
+                    name="email"
+                    className="editorial-input"
+                    placeholder="you@example.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    autoComplete="email"
+                    required
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  className="btn-editorial btn-editorial-primary btn-editorial-lg auth-card__submit"
+                  disabled={submitting}
+                >
+                  {submitting ? "Sending link…" : "Send reset link"}
+                </button>
+              </form>
+            )}
+
+            <div className="auth-card__footer">
+              <span>Remember your password?</span>
+              <Link to={backToSignInHref}>Back to sign in</Link>
+            </div>
+          </div>
+        </div>
+
+        <AuthBackdropArt />
+      </section>
+    </main>
+  );
+}
+
+export function ResetPasswordPage() {
+  const { setUser } = useAuth();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+
+  const token = searchParams.get("token") || "";
+  const safeNextParam = sanitizeNextPath(searchParams.get("next"), "/explore");
+
+  const [checking, setChecking] = useState(true);
+  const [tokenValid, setTokenValid] = useState(false);
+  const [accountEmail, setAccountEmail] = useState<string | null>(null);
+  const [canResumeGoogleLink, setCanResumeGoogleLink] = useState(false);
+  const [resumeNext, setResumeNext] = useState(safeNextParam);
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [resetDone, setResetDone] = useState(false);
+  const [postResetCanLink, setPostResetCanLink] = useState(false);
+  const [postResetLinkError, setPostResetLinkError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!token) {
+      setChecking(false);
+      setTokenValid(false);
+      setError("This password reset link is invalid or has expired.");
+      return;
+    }
+
+    let active = true;
+    setChecking(true);
+    setError(null);
+    void api
+      .validatePasswordResetToken(token)
+      .then((res) => {
+        if (!active) return;
+        if (res.valid) {
+          setTokenValid(true);
+          setAccountEmail(res.email || null);
+          setCanResumeGoogleLink(Boolean(res.canResumeGoogleLink));
+          if (res.next) {
+            setResumeNext(sanitizeNextPath(res.next, "/explore"));
+          }
+        } else {
+          setTokenValid(false);
+          setError(
+            res.error || "This password reset link is invalid or has expired."
+          );
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        setTokenValid(false);
+        setError(
+          err instanceof ApiError
+            ? err.message
+            : "This password reset link is invalid or has expired."
+        );
+      })
+      .finally(() => {
+        if (active) setChecking(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [token]);
+
+  async function submitReset(resumeLink: boolean) {
+    if (submitting) return;
+    setError(null);
+    setPostResetLinkError(null);
+
+    if (newPassword.length < 8) {
+      setError("Password must be at least 8 characters long.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setError("Passwords do not match. Please re-enter both fields.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await api.resetPassword({
+        token,
+        newPassword,
+        resumeGoogleLink: resumeLink,
+      });
+
+      if (res.linked && res.user) {
+        setUser(res.user);
+        navigate(sanitizeNextPath(res.next || resumeNext, "/explore"), {
+          replace: true,
+        });
+        return;
+      }
+
+      setResetDone(true);
+      setPostResetCanLink(Boolean(res.canResumeGoogleLink));
+      if (res.next) {
+        setResumeNext(sanitizeNextPath(res.next, "/explore"));
+      }
+      if (res.error) {
+        setPostResetLinkError(res.error);
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "INVALID_OR_EXPIRED_TOKEN") {
+        setTokenValid(false);
+      }
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : "Unable to reset your password right now. Please try again."
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  function handleFormSubmit(event: FormEvent) {
+    event.preventDefault();
+    void submitReset(canResumeGoogleLink);
+  }
+
+  const resumeSignInHref = `/user/signin?error=google_account_exists&link=google${
+    resumeNext && resumeNext !== "/explore"
+      ? `&next=${encodeURIComponent(resumeNext)}`
+      : ""
+  }`;
+
+  return (
+    <main className="editorial-main" id="main-content">
+      <section
+        className="auth-section auth-section--signin"
+        aria-labelledby="reset-heading"
+      >
+        <div className="page-container">
+          <div className="auth-card auth-card--signin">
+            <header className="auth-card__header">
+              <AuthEmblem />
+              <h1 className="auth-card__title" id="reset-heading">
+                {resetDone ? "Password updated" : "Choose a new password"}
+              </h1>
+              <p className="auth-card__subtitle">
+                {resetDone
+                  ? "Your account password has been updated securely."
+                  : canResumeGoogleLink
+                    ? "Set a new password to finish linking Google to your existing account."
+                    : "Enter a new password for your Everyday Philosophy account."}
+              </p>
+            </header>
+
+            {error && (
+              <div
+                className="editorial-alert editorial-alert--danger auth-notice"
+                role="alert"
+              >
+                {error}
+              </div>
+            )}
+
+            {postResetLinkError && (
+              <div
+                className="editorial-alert editorial-alert--danger auth-notice"
+                role="alert"
+              >
+                {postResetLinkError}
+              </div>
+            )}
+
+            {checking ? (
+              <p className="ep-link-card__desc" style={{ textAlign: "center" }}>
+                Verifying your reset link…
+              </p>
+            ) : resetDone ? (
+              <div className="ep-link-card" role="status">
+                <p className="ep-link-card__title">Ready to continue</p>
+                <p className="ep-link-card__desc">
+                  {postResetCanLink
+                    ? "Your password is updated and your Google linking session is still active. Continue to link Google now, or sign in with your new password."
+                    : "You can now sign in with your new password. If you wanted to link Google, select Continue with Google on the sign-in screen."}
+                </p>
+                <Link
+                  to={postResetCanLink ? resumeSignInHref : "/user/signin"}
+                  className="btn-editorial btn-editorial-primary btn-editorial-lg ep-link-card__cta"
+                >
+                  {postResetCanLink ? "Resume Google linking" : "Sign in"}
+                </Link>
+              </div>
+            ) : !tokenValid ? (
+              <div className="ep-link-card" role="region" aria-label="Reset link expired">
+                <p className="ep-link-card__title">Link expired or invalid</p>
+                <p className="ep-link-card__desc">
+                  Reset links can only be used once and expire after 30 minutes.
+                  Request a new link below.
+                </p>
+                <Link
+                  to={
+                    searchParams.get("link") === "google"
+                      ? `/user/forgot-password?link=google${
+                          safeNextParam !== "/explore"
+                            ? `&next=${encodeURIComponent(safeNextParam)}`
+                            : ""
+                        }`
+                      : "/user/forgot-password"
+                  }
+                  className="btn-editorial btn-editorial-primary btn-editorial-lg ep-link-card__cta"
+                >
+                  Request a new reset link
+                </Link>
+              </div>
+            ) : (
+              <form className="auth-form" onSubmit={handleFormSubmit}>
+                {accountEmail && (
+                  <div className="editorial-form-group">
+                    <span className="editorial-label">Account email</span>
+                    <div className="ep-link-email-readonly">{accountEmail}</div>
+                  </div>
+                )}
+
+                <div className="editorial-form-group">
+                  <label htmlFor="new-password" className="editorial-label">
+                    New password
+                  </label>
+                  <PasswordInput
+                    id="new-password"
+                    name="newPassword"
+                    className="editorial-input"
+                    placeholder="At least 8 characters"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    minLength={8}
+                    maxLength={128}
+                    autoComplete="new-password"
+                    required
+                  />
+                </div>
+
+                <div className="editorial-form-group">
+                  <label htmlFor="confirm-new-password" className="editorial-label">
+                    Confirm new password
+                  </label>
+                  <PasswordInput
+                    id="confirm-new-password"
+                    name="confirmPassword"
+                    className="editorial-input"
+                    placeholder="Re-enter your new password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    minLength={8}
+                    maxLength={128}
+                    autoComplete="new-password"
+                    required
+                  />
+                </div>
+
+                {canResumeGoogleLink && (
+                  <p className="ep-link-resume-note">
+                    Your Google sign-in session is ready. Resetting below will
+                    also link Google so future sign-ins work without a password.
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  className="btn-editorial btn-editorial-primary btn-editorial-lg auth-card__submit"
+                  disabled={submitting}
+                >
+                  {submitting
+                    ? canResumeGoogleLink
+                      ? "Updating & linking Google…"
+                      : "Updating password…"
+                    : canResumeGoogleLink
+                      ? "Reset Password & Link Google"
+                      : "Reset Password"}
+                </button>
+
+                {canResumeGoogleLink && (
+                  <button
+                    type="button"
+                    className="ep-link-card__cancel ep-link-card__cancel--form"
+                    disabled={submitting}
+                    onClick={() => void submitReset(false)}
+                  >
+                    Reset password only
+                  </button>
+                )}
+              </form>
+            )}
+
+            <div className="auth-card__footer">
+              <span>Ready to sign in?</span>
+              <Link to="/user/signin">Sign in</Link>
             </div>
           </div>
         </div>
